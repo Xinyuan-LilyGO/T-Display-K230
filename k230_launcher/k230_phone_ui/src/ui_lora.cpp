@@ -10191,3 +10191,733 @@ void ui_adsb_cleanup(void)
     memset(adsb_delete_buttons, 0, sizeof(adsb_delete_buttons));
     memset(adsb_card_swiped, 0, sizeof(adsb_card_swiped));
 }
+
+/* RF Explorer is intentionally kept in this translation unit so it shares the
+ * RadioLib HAL and ownership helpers with LoRa, ADS-B and LoRaWAN. */
+#define RF_EXPLORER_MAX_POINTS 64
+#define RF_EXPLORER_PROFILE_COUNT 4
+#define RF_EXPLORER_UI_MS 120
+#define RF_EXPLORER_DEFAULT_STEP_MHZ 1.0f
+#define RF_EXPLORER_DEFAULT_DWELL_MS 18U
+
+typedef struct {
+    const char *name;
+    float start_mhz;
+    float end_mhz;
+} rf_explorer_profile_t;
+
+static const rf_explorer_profile_t rf_explorer_profiles[] = {
+    {"433 MHz", 430.0f, 440.0f},
+    {"868 MHz", 863.0f, 870.0f},
+    {"915 MHz", 902.0f, 928.0f},
+    {"2.4 GHz", 2400.0f, 2483.5f},
+};
+
+static pthread_mutex_t rf_explorer_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t rf_explorer_radio_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t rf_explorer_thread;
+static int rf_explorer_thread_valid;
+static int rf_explorer_active;
+static int rf_explorer_running;
+static int rf_explorer_cancel;
+static int rf_explorer_ready;
+static int rf_explorer_profile_index = 2;
+static float rf_explorer_start_mhz = 902.0f;
+static float rf_explorer_end_mhz = 928.0f;
+static float rf_explorer_step_mhz = RF_EXPLORER_DEFAULT_STEP_MHZ;
+static unsigned rf_explorer_dwell_ms = RF_EXPLORER_DEFAULT_DWELL_MS;
+static size_t rf_explorer_point_count;
+static float rf_explorer_freq[RF_EXPLORER_MAX_POINTS];
+static float rf_explorer_rssi[RF_EXPLORER_MAX_POINTS];
+static float rf_explorer_peak_rssi = -120.0f;
+static float rf_explorer_peak_freq;
+static float rf_explorer_noise_floor = -120.0f;
+static uint64_t rf_explorer_scan_started_us;
+static uint64_t rf_explorer_scan_finished_us;
+static char rf_explorer_status[160] = "Ready";
+static lv_timer_t *rf_explorer_timer;
+static lv_obj_t *rf_explorer_status_label;
+static lv_obj_t *rf_explorer_summary_label;
+static lv_obj_t *rf_explorer_profile_buttons[RF_EXPLORER_PROFILE_COUNT];
+static lv_obj_t *rf_explorer_scan_button;
+static lv_obj_t *rf_explorer_scan_button_label;
+static lv_obj_t *rf_explorer_plot_panel;
+static lv_obj_t *rf_explorer_waterfall_canvas;
+static lv_obj_t *rf_explorer_notice_label;
+static uint16_t *rf_explorer_waterfall_pixels;
+static size_t rf_explorer_waterfall_pixel_count;
+static unsigned rf_explorer_waterfall_width;
+static unsigned rf_explorer_waterfall_height;
+static unsigned rf_explorer_rendered_generation;
+static unsigned rf_explorer_sweep_generation;
+
+static uint64_t rf_explorer_now_us(void)
+{
+    struct timespec ts;
+
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000ULL +
+           (uint64_t)ts.tv_nsec / 1000ULL;
+}
+
+static int rf_explorer_cancelled(void)
+{
+    int cancelled;
+
+    pthread_mutex_lock(&rf_explorer_lock);
+    cancelled = rf_explorer_cancel;
+    pthread_mutex_unlock(&rf_explorer_lock);
+    return cancelled;
+}
+
+static void rf_explorer_set_status(const char *text)
+{
+    pthread_mutex_lock(&rf_explorer_lock);
+    snprintf(rf_explorer_status, sizeof(rf_explorer_status), "%s",
+             text && text[0] ? text : "Ready");
+    pthread_mutex_unlock(&rf_explorer_lock);
+}
+
+static int rf_explorer_prepare_radio(float frequency_mhz)
+{
+    lora_profile_t probe;
+    int detected_now = 0;
+
+    if(lora_hw_prepare() != 0) {
+        rf_explorer_set_status("SPI/GPIO setup failed");
+        return -1;
+    }
+
+    memset(&probe, 0, sizeof(probe));
+    snprintf(probe.name, sizeof(probe.name), "RF Explorer");
+    probe.freq = frequency_mhz;
+    probe.bandwidth = 125.0f;
+    probe.power = 0;
+    probe.sf = 7;
+    probe.cr = 5;
+    probe.sync_word = 0x12;
+    probe.preamble = 8;
+
+    if(!lora_radio) {
+        if(lora_detect_radio(&probe) != 0) {
+            rf_explorer_set_status("Radio chip not detected");
+            return -1;
+        }
+        detected_now = 1;
+    }
+    if(frequency_mhz >= 2000.0f && lora_chip_type != LORA_CHIP_LR2021) {
+        rf_explorer_set_status("2.4 GHz requires LR2021");
+        return -1;
+    }
+
+    if(detected_now && lora_chip_type == LORA_CHIP_LR2021) {
+        lora_lr2021_apply_lilygo_rf_switch();
+    }
+    return 0;
+}
+
+static float rf_explorer_read_rssi(void)
+{
+    if(lora_chip_type == LORA_CHIP_LR2021 && lora_lr2021) {
+        /* The default getRSSI() reads the last packet, not channel energy. */
+        return lora_lr2021->getRSSI(false, true);
+    }
+    if(lora_chip_type == LORA_CHIP_SX1262 && lora_sx1262) {
+        return lora_sx1262->getRSSI(false);
+    }
+    return -120.0f;
+}
+
+static void *rf_explorer_scan_thread_cb(void *arg)
+{
+    int failed = 0;
+    int current_high_band;
+
+    (void)arg;
+    pthread_mutex_lock(&rf_explorer_lock);
+    rf_explorer_point_count = 0;
+    rf_explorer_ready = 0;
+    rf_explorer_sweep_generation = 0;
+    rf_explorer_rendered_generation = 0;
+    rf_explorer_scan_started_us = rf_explorer_now_us();
+    rf_explorer_scan_finished_us = 0;
+    rf_explorer_running = 1;
+    snprintf(rf_explorer_status, sizeof(rf_explorer_status), "Scanning");
+    pthread_mutex_unlock(&rf_explorer_lock);
+
+    pthread_mutex_lock(&rf_explorer_lock);
+    float initial_frequency = rf_explorer_start_mhz;
+    pthread_mutex_unlock(&rf_explorer_lock);
+    pthread_mutex_lock(&rf_explorer_radio_lock);
+    int prepare_state = rf_explorer_prepare_radio(initial_frequency);
+    pthread_mutex_unlock(&rf_explorer_radio_lock);
+    if(prepare_state != 0) {
+        failed = 1;
+        goto done;
+    }
+    current_high_band = initial_frequency >= 2000.0f;
+
+    while(!rf_explorer_cancelled()) {
+        float start_mhz;
+        float end_mhz;
+        float step_mhz;
+        unsigned dwell_ms;
+        int profile_index;
+        size_t point_count = 0;
+        float local_rssi[RF_EXPLORER_MAX_POINTS];
+        float local_freq[RF_EXPLORER_MAX_POINTS];
+        float local_peak = -120.0f;
+        float local_peak_freq = 0.0f;
+        float local_sum = 0.0f;
+        size_t valid_count = 0;
+
+        pthread_mutex_lock(&rf_explorer_lock);
+        start_mhz = rf_explorer_start_mhz;
+        end_mhz = rf_explorer_end_mhz;
+        step_mhz = rf_explorer_step_mhz;
+        dwell_ms = rf_explorer_dwell_ms;
+        profile_index = rf_explorer_profile_index;
+        snprintf(rf_explorer_status, sizeof(rf_explorer_status),
+                 "Scanning %s",
+                 profile_index >= 0 &&
+                 profile_index < RF_EXPLORER_PROFILE_COUNT ?
+                 rf_explorer_profiles[profile_index].name : "profile");
+        pthread_mutex_unlock(&rf_explorer_lock);
+        if(step_mhz <= 0.0f || end_mhz < start_mhz) {
+            failed = 1;
+            rf_explorer_set_status("Invalid sweep range");
+            break;
+        }
+
+        for(float frequency = start_mhz;
+            frequency <= end_mhz + step_mhz * 0.25f &&
+            point_count < RF_EXPLORER_MAX_POINTS;
+            frequency += step_mhz) {
+            int16_t state;
+            float rssi = -120.0f;
+
+            if(rf_explorer_cancelled()) {
+                break;
+            }
+            pthread_mutex_lock(&rf_explorer_radio_lock);
+            if(!lora_radio) {
+                state = RADIOLIB_ERR_CHIP_NOT_FOUND;
+            } else {
+                (void)lora_radio->standby();
+                state = RADIOLIB_ERR_NONE;
+            }
+            if(state == RADIOLIB_ERR_NONE &&
+               lora_chip_type == LORA_CHIP_LR2021 && lora_lr2021) {
+                int next_high_band = frequency >= 2000.0f;
+                int band_changed = next_high_band != current_high_band;
+
+                state = lora_lr2021->setFrequency(frequency, !band_changed);
+                if(band_changed && lora_lr2021_should_retry_xtal(state)) {
+                    lora_log("RF Explorer band calibration failed frequency=%.3f state=%d %s; retry skipCalibration",
+                             frequency, state, lora_error_name(state));
+                    state = lora_lr2021->setFrequency(frequency, true);
+                }
+                if(state == RADIOLIB_ERR_NONE && band_changed) {
+                    state = lora_lr2021->setOutputPower(0);
+                    if(state == RADIOLIB_ERR_NONE) {
+                        current_high_band = next_high_band;
+                        lora_lr2021_apply_lilygo_rf_switch();
+                        lora_log("RF Explorer band switch frequency=%.3f band=%s",
+                                 frequency,
+                                 next_high_band ? "2.4G" : "sub1G");
+                    }
+                }
+            } else if(state == RADIOLIB_ERR_NONE) {
+                state = lora_radio->setFrequency(frequency);
+            }
+            if(state == RADIOLIB_ERR_NONE) {
+                state = lora_radio->startReceive();
+            }
+            if(state == RADIOLIB_ERR_NONE) {
+                usleep(dwell_ms * 1000U);
+                rssi = rf_explorer_read_rssi();
+                if(!isfinite(rssi) || rssi > 0.0f || rssi < -150.0f) {
+                    rssi = -120.0f;
+                }
+            } else {
+                lora_log("RF Explorer RX start failed frequency=%.3f state=%d %s",
+                         frequency, state, lora_error_name(state));
+            }
+            if(lora_radio) {
+                (void)lora_radio->standby();
+            }
+            pthread_mutex_unlock(&rf_explorer_radio_lock);
+
+            local_freq[point_count] = frequency;
+            local_rssi[point_count] = rssi;
+            if(rssi > -119.0f) {
+                local_sum += rssi;
+                valid_count++;
+                if(rssi > local_peak) {
+                    local_peak = rssi;
+                    local_peak_freq = frequency;
+                }
+            }
+            point_count++;
+
+            pthread_mutex_lock(&rf_explorer_lock);
+            rf_explorer_point_count = point_count;
+            memcpy(rf_explorer_freq, local_freq,
+                   point_count * sizeof(rf_explorer_freq[0]));
+            memcpy(rf_explorer_rssi, local_rssi,
+                   point_count * sizeof(rf_explorer_rssi[0]));
+            pthread_mutex_unlock(&rf_explorer_lock);
+        }
+
+        if(point_count > 0) {
+            pthread_mutex_lock(&rf_explorer_lock);
+            rf_explorer_peak_rssi = local_peak;
+            rf_explorer_peak_freq = local_peak_freq;
+            rf_explorer_noise_floor = valid_count ?
+                local_sum / (float)valid_count : -120.0f;
+            rf_explorer_ready = 1;
+            rf_explorer_sweep_generation++;
+            pthread_mutex_unlock(&rf_explorer_lock);
+        }
+    }
+
+done:
+    pthread_mutex_lock(&rf_explorer_radio_lock);
+    if(lora_radio) {
+        (void)lora_radio->standby();
+    }
+    pthread_mutex_unlock(&rf_explorer_radio_lock);
+    pthread_mutex_lock(&rf_explorer_lock);
+    rf_explorer_running = 0;
+    rf_explorer_scan_finished_us = rf_explorer_now_us();
+    if(rf_explorer_cancel) {
+        snprintf(rf_explorer_status, sizeof(rf_explorer_status), "Stopped");
+    } else if(!failed && rf_explorer_ready) {
+        snprintf(rf_explorer_status, sizeof(rf_explorer_status), "Complete");
+    }
+    pthread_mutex_unlock(&rf_explorer_lock);
+    return NULL;
+}
+
+static void rf_explorer_join_thread(void);
+
+static void rf_explorer_start_scan(void)
+{
+    rf_explorer_join_thread();
+    pthread_mutex_lock(&rf_explorer_lock);
+    rf_explorer_cancel = 0;
+    pthread_mutex_unlock(&rf_explorer_lock);
+    if(pthread_create(&rf_explorer_thread, NULL, rf_explorer_scan_thread_cb,
+                      NULL) != 0) {
+        rf_explorer_set_status("Scanner thread failed");
+        return;
+    }
+    pthread_mutex_lock(&rf_explorer_lock);
+    rf_explorer_thread_valid = 1;
+    pthread_mutex_unlock(&rf_explorer_lock);
+}
+
+static void rf_explorer_join_thread(void)
+{
+    pthread_t thread;
+    int valid;
+    int running;
+    int join_state = 0;
+
+    pthread_mutex_lock(&rf_explorer_lock);
+    rf_explorer_cancel = 1;
+    valid = rf_explorer_thread_valid;
+    running = rf_explorer_running;
+    thread = rf_explorer_thread;
+    pthread_mutex_unlock(&rf_explorer_lock);
+    if((valid || running) && !pthread_equal(thread, pthread_self())) {
+        join_state = pthread_join(thread, NULL);
+    }
+    pthread_mutex_lock(&rf_explorer_lock);
+    if((valid || running) && join_state == 0) {
+        rf_explorer_thread_valid = 0;
+    }
+    pthread_mutex_unlock(&rf_explorer_lock);
+    if(join_state != 0) {
+        lora_log("RF Explorer thread join failed state=%d", join_state);
+    }
+}
+
+static void rf_explorer_scan_event_cb(lv_event_t *event)
+{
+    int running;
+
+    (void)event;
+    pthread_mutex_lock(&rf_explorer_lock);
+    running = rf_explorer_running;
+    pthread_mutex_unlock(&rf_explorer_lock);
+    if(running) {
+        rf_explorer_join_thread();
+        rf_explorer_set_status("Stopped");
+        return;
+    }
+
+    rf_explorer_start_scan();
+}
+
+static void rf_explorer_profile_event_cb(lv_event_t *event)
+{
+    int index = (int)(intptr_t)lv_event_get_user_data(event);
+    int running;
+    float start_mhz;
+    float end_mhz;
+    float step_mhz;
+
+    if(index < 0 || index >= RF_EXPLORER_PROFILE_COUNT) {
+        return;
+    }
+    pthread_mutex_lock(&rf_explorer_lock);
+    running = rf_explorer_running;
+    pthread_mutex_unlock(&rf_explorer_lock);
+    start_mhz = rf_explorer_profiles[index].start_mhz;
+    end_mhz = rf_explorer_profiles[index].end_mhz;
+    step_mhz = index == 3 ? 2.0f : RF_EXPLORER_DEFAULT_STEP_MHZ;
+    pthread_mutex_lock(&rf_explorer_lock);
+    rf_explorer_profile_index = index;
+    rf_explorer_start_mhz = start_mhz;
+    rf_explorer_end_mhz = end_mhz;
+    rf_explorer_step_mhz = step_mhz;
+    pthread_mutex_unlock(&rf_explorer_lock);
+    if(rf_explorer_summary_label && lv_obj_is_valid(rf_explorer_summary_label)) {
+        lv_label_set_text_fmt(rf_explorer_summary_label,
+                              "%s  %.1f-%.1f MHz  step %.1f MHz",
+                              rf_explorer_profiles[index].name,
+                              start_mhz, end_mhz, step_mhz);
+    }
+    for(int i = 0; i < RF_EXPLORER_PROFILE_COUNT; i++) {
+        lora_style_button_selected(rf_explorer_profile_buttons[i], i == index,
+                                   0x1677FF);
+    }
+    if(running) {
+        rf_explorer_set_status("Switching profile");
+    }
+}
+
+static void rf_explorer_export_event_cb(lv_event_t *event)
+{
+    char dir[] = "/root/rf_explorer";
+    char path[192];
+    char timestamp[32];
+    time_t now = time(NULL);
+    struct tm utc;
+    FILE *fp;
+    float freq[RF_EXPLORER_MAX_POINTS];
+    float rssi[RF_EXPLORER_MAX_POINTS];
+    size_t count;
+
+    (void)event;
+    gmtime_r(&now, &utc);
+    strftime(timestamp, sizeof(timestamp), "%Y%m%dT%H%M%SZ", &utc);
+    if(mkdir(dir, 0755) != 0 && errno != EEXIST) {
+        rf_explorer_set_status("CSV directory failed");
+        return;
+    }
+    pthread_mutex_lock(&rf_explorer_lock);
+    count = rf_explorer_point_count;
+    memcpy(freq, rf_explorer_freq, count * sizeof(freq[0]));
+    memcpy(rssi, rf_explorer_rssi, count * sizeof(rssi[0]));
+    pthread_mutex_unlock(&rf_explorer_lock);
+    if(count == 0) {
+        rf_explorer_set_status("No scan data");
+        return;
+    }
+    snprintf(path, sizeof(path), "%s/scan-%s.csv", dir, timestamp);
+    fp = fopen(path, "w");
+    if(!fp) {
+        rf_explorer_set_status("CSV open failed");
+        return;
+    }
+    fprintf(fp, "utc,frequency_mhz,rssi_dbm\n");
+    for(size_t i = 0; i < count; i++) {
+        fprintf(fp, "%s,%.3f,%.1f\n", timestamp, freq[i], rssi[i]);
+    }
+    fclose(fp);
+    rf_explorer_set_status("CSV exported to /root/rf_explorer");
+}
+
+static uint16_t rf_explorer_heat_color(float rssi)
+{
+    float level = (rssi + 120.0f) / 90.0f;
+    unsigned red;
+    unsigned green;
+    unsigned blue;
+
+    if(level < 0.0f) level = 0.0f;
+    if(level > 1.0f) level = 1.0f;
+    if(level < 0.25f) {
+        float t = level / 0.25f;
+        red = 0;
+        green = (unsigned)lroundf(40.0f * t);
+        blue = (unsigned)lroundf(150.0f + 105.0f * t);
+    } else if(level < 0.5f) {
+        float t = (level - 0.25f) / 0.25f;
+        red = 0;
+        green = (unsigned)lroundf(40.0f + 215.0f * t);
+        blue = (unsigned)lroundf(255.0f - 190.0f * t);
+    } else if(level < 0.75f) {
+        float t = (level - 0.5f) / 0.25f;
+        red = (unsigned)lroundf(255.0f * t);
+        green = 255;
+        blue = 0;
+    } else {
+        float t = (level - 0.75f) / 0.25f;
+        red = 255;
+        green = (unsigned)lroundf(255.0f - 205.0f * t);
+        blue = 0;
+    }
+    return (uint16_t)(((red & 0xF8U) << 8) |
+                      ((green & 0xFCU) << 3) | (blue >> 3));
+}
+
+static void rf_explorer_render_waterfall_row(const float *rssi, size_t count)
+{
+    unsigned width = rf_explorer_waterfall_width;
+    unsigned height = rf_explorer_waterfall_height;
+
+    if(!rssi || count == 0 || !rf_explorer_waterfall_pixels ||
+       !rf_explorer_waterfall_canvas ||
+       !lv_obj_is_valid(rf_explorer_waterfall_canvas) || width == 0 ||
+       height == 0) {
+        return;
+    }
+    if(height > 1U) {
+        memmove(rf_explorer_waterfall_pixels + width,
+                rf_explorer_waterfall_pixels,
+                (size_t)(height - 1U) * width * sizeof(uint16_t));
+    }
+    for(unsigned x = 0; x < width; x++) {
+        size_t index = count > 1 ?
+            (size_t)(((uint64_t)x * (count - 1U)) / (width - 1U)) : 0U;
+        float value = isfinite(rssi[index]) ? rssi[index] : -120.0f;
+        rf_explorer_waterfall_pixels[x] = rf_explorer_heat_color(value);
+    }
+    lv_obj_invalidate(rf_explorer_waterfall_canvas);
+}
+
+static void rf_explorer_update_ui(lv_timer_t *timer)
+{
+    char status[160];
+    char summary[256];
+    float freq[RF_EXPLORER_MAX_POINTS];
+    float rssi[RF_EXPLORER_MAX_POINTS];
+    float peak;
+    float peak_freq;
+    float noise;
+    size_t count;
+    int running;
+    unsigned generation;
+
+    (void)timer;
+    pthread_mutex_lock(&rf_explorer_lock);
+    snprintf(status, sizeof(status), "%s", rf_explorer_status);
+    count = rf_explorer_point_count;
+    memcpy(freq, rf_explorer_freq, count * sizeof(freq[0]));
+    memcpy(rssi, rf_explorer_rssi, count * sizeof(rssi[0]));
+    peak = rf_explorer_peak_rssi;
+    peak_freq = rf_explorer_peak_freq;
+    noise = rf_explorer_noise_floor;
+    running = rf_explorer_running;
+    generation = rf_explorer_sweep_generation;
+    pthread_mutex_unlock(&rf_explorer_lock);
+
+    if(rf_explorer_status_label && lv_obj_is_valid(rf_explorer_status_label)) {
+        lv_label_set_text(rf_explorer_status_label, status);
+    }
+    if(rf_explorer_scan_button_label &&
+       lv_obj_is_valid(rf_explorer_scan_button_label)) {
+        lv_label_set_text(rf_explorer_scan_button_label,
+                          running ? "Stop" : "Scan");
+    }
+    if(rf_explorer_summary_label && lv_obj_is_valid(rf_explorer_summary_label)) {
+        snprintf(summary, sizeof(summary),
+                 "Peak %.1f dBm @ %.3f MHz   noise %.1f dBm   points %u",
+                 peak, peak_freq, noise, (unsigned)count);
+        lv_label_set_text(rf_explorer_summary_label, summary);
+    }
+    if(generation != rf_explorer_rendered_generation && count > 0) {
+        rf_explorer_render_waterfall_row(rssi, count);
+        rf_explorer_rendered_generation = generation;
+    }
+    (void)freq;
+}
+
+static void rf_explorer_style_overlay_button(lv_obj_t *button)
+{
+    if(!button) {
+        return;
+    }
+    /* LV_OPA_20 means the button background is approximately 80% transparent. */
+    lv_obj_set_style_bg_opa(button, LV_OPA_20, 0);
+    lv_obj_set_style_bg_opa(button, LV_OPA_20, LV_STATE_PRESSED);
+    lv_obj_set_style_border_opa(button, LV_OPA_40, 0);
+    lv_obj_set_style_shadow_opa(button, LV_OPA_TRANSP, 0);
+}
+
+void ui_rf_explorer_create(lv_obj_t *scr)
+{
+    lv_obj_t *body;
+    int screen_width;
+    int body_height;
+    int bottom_y;
+    int waterfall_width;
+    int waterfall_height;
+    int margin;
+    int gap;
+    int scan_width;
+    int export_width;
+    int profile_width;
+    int profile_start_x;
+    int export_x;
+
+    body = ui_page_body(scr, 144);
+    rf_explorer_active = 1;
+    screen_width = ui_screen_width();
+    body_height = ui_body_height(144);
+    bottom_y = body_height - 70;
+    if(bottom_y < 110) bottom_y = 110;
+    waterfall_width = screen_width;
+    waterfall_height = body_height;
+
+    lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
+    lv_obj_clear_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+    rf_explorer_plot_panel = lv_obj_create(body);
+    lv_obj_set_pos(rf_explorer_plot_panel, 0, 0);
+    lv_obj_set_size(rf_explorer_plot_panel, waterfall_width,
+                    waterfall_height);
+    lv_obj_set_style_bg_opa(rf_explorer_plot_panel, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(rf_explorer_plot_panel, 0, 0);
+    lv_obj_set_style_radius(rf_explorer_plot_panel, 0, 0);
+    lv_obj_set_style_pad_all(rf_explorer_plot_panel, 0, 0);
+    lv_obj_clear_flag(rf_explorer_plot_panel, LV_OBJ_FLAG_SCROLLABLE);
+
+    rf_explorer_waterfall_width = (unsigned)waterfall_width;
+    rf_explorer_waterfall_height = (unsigned)waterfall_height;
+    rf_explorer_waterfall_pixel_count =
+        (size_t)rf_explorer_waterfall_width * rf_explorer_waterfall_height;
+    rf_explorer_waterfall_pixels = (uint16_t *)calloc(
+        rf_explorer_waterfall_pixel_count, sizeof(uint16_t));
+    if(rf_explorer_waterfall_pixels) {
+        rf_explorer_waterfall_canvas = lv_canvas_create(rf_explorer_plot_panel);
+        lv_canvas_set_buffer(rf_explorer_waterfall_canvas,
+                             rf_explorer_waterfall_pixels,
+                             rf_explorer_waterfall_width,
+                             rf_explorer_waterfall_height,
+                             LV_COLOR_FORMAT_RGB565);
+        lv_obj_set_size(rf_explorer_waterfall_canvas,
+                        rf_explorer_waterfall_width,
+                        rf_explorer_waterfall_height);
+        lv_obj_set_pos(rf_explorer_waterfall_canvas, 0, 0);
+    }
+
+    rf_explorer_status_label = ui_label(rf_explorer_plot_panel, "Ready",
+                                        &lv_font_montserrat_16, 0x7EF0B8);
+    lv_obj_set_pos(rf_explorer_status_label, 16, 10);
+    rf_explorer_summary_label = ui_label(
+        rf_explorer_plot_panel, "Peak --  noise --  points 0",
+        &lv_font_montserrat_14, 0xF2F5F8);
+    lv_obj_set_width(rf_explorer_summary_label, screen_width - 220);
+    lv_label_set_long_mode(rf_explorer_summary_label, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(rf_explorer_summary_label,
+                                LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_pos(rf_explorer_summary_label, 204, 12);
+
+    margin = ui_is_landscape() ? 10 : 8;
+    gap = ui_is_landscape() ? 8 : 4;
+    scan_width = ui_is_landscape() ? 110 : 78;
+    export_width = ui_is_landscape() ? 140 : 100;
+    profile_width = ui_is_landscape() ? 112 :
+        (screen_width - margin * 2 - scan_width - export_width - gap * 5) /
+        RF_EXPLORER_PROFILE_COUNT;
+    if(profile_width < 76) profile_width = 76;
+    profile_start_x = screen_width - margin -
+        profile_width * RF_EXPLORER_PROFILE_COUNT -
+        gap * (RF_EXPLORER_PROFILE_COUNT - 1);
+    export_x = margin + scan_width + gap;
+
+    rf_explorer_scan_button = ui_command_button(body, margin, bottom_y,
+                                                scan_width, "Scan", 0xFFFFFF);
+    rf_explorer_style_overlay_button(rf_explorer_scan_button);
+    rf_explorer_scan_button_label = lv_obj_get_child(rf_explorer_scan_button, 0);
+    lv_obj_add_event_cb(rf_explorer_scan_button, rf_explorer_scan_event_cb,
+                        LV_EVENT_CLICKED, NULL);
+    {
+        lv_obj_t *button = ui_command_button(body, export_x, bottom_y,
+                                             export_width, "Export CSV",
+                                             0xFFFFFF);
+        rf_explorer_style_overlay_button(button);
+        lv_obj_add_event_cb(button, rf_explorer_export_event_cb,
+                            LV_EVENT_CLICKED, NULL);
+    }
+    for(size_t i = 0; i < RF_EXPLORER_PROFILE_COUNT; i++) {
+        int x = profile_start_x + (int)i * (profile_width + gap);
+
+        rf_explorer_profile_buttons[i] = ui_command_button(
+            body, x, bottom_y, profile_width, rf_explorer_profiles[i].name,
+            0xF2F5F8);
+        lv_obj_add_event_cb(rf_explorer_profile_buttons[i],
+                            rf_explorer_profile_event_cb, LV_EVENT_CLICKED,
+                            (void *)(intptr_t)i);
+        lora_style_button_selected(rf_explorer_profile_buttons[i],
+                                   (int)i == rf_explorer_profile_index,
+                                   0x1677FF);
+        rf_explorer_style_overlay_button(rf_explorer_profile_buttons[i]);
+    }
+    rf_explorer_notice_label = NULL;
+    ui_create_header(scr, "RF Explorer");
+
+    if(!rf_explorer_timer) {
+        rf_explorer_timer = lv_timer_create(rf_explorer_update_ui,
+                                            RF_EXPLORER_UI_MS, NULL);
+    }
+    rf_explorer_start_scan();
+}
+
+void ui_rf_explorer_cleanup(void)
+{
+    if(!rf_explorer_active) {
+        return;
+    }
+    rf_explorer_join_thread();
+    if(rf_explorer_timer) {
+        lv_timer_delete(rf_explorer_timer);
+        rf_explorer_timer = NULL;
+    }
+    if(rf_explorer_plot_panel && lv_obj_is_valid(rf_explorer_plot_panel)) {
+        lv_obj_delete(rf_explorer_plot_panel);
+    }
+    rf_explorer_status_label = NULL;
+    rf_explorer_summary_label = NULL;
+    rf_explorer_plot_panel = NULL;
+    rf_explorer_waterfall_canvas = NULL;
+    rf_explorer_notice_label = NULL;
+    free(rf_explorer_waterfall_pixels);
+    rf_explorer_waterfall_pixels = NULL;
+    rf_explorer_waterfall_pixel_count = 0;
+    rf_explorer_waterfall_width = 0;
+    rf_explorer_waterfall_height = 0;
+    rf_explorer_rendered_generation = 0;
+    rf_explorer_sweep_generation = 0;
+
+    pthread_mutex_lock(&rf_explorer_radio_lock);
+    if(lora_radio) {
+        (void)lora_radio->standby();
+    }
+    lora_release_radio_hal();
+    pthread_mutex_unlock(&rf_explorer_radio_lock);
+    rf_explorer_scan_button = NULL;
+    rf_explorer_scan_button_label = NULL;
+    memset(rf_explorer_profile_buttons, 0,
+           sizeof(rf_explorer_profile_buttons));
+    pthread_mutex_lock(&rf_explorer_lock);
+    rf_explorer_active = 0;
+    rf_explorer_running = 0;
+    rf_explorer_ready = 0;
+    rf_explorer_cancel = 0;
+    rf_explorer_point_count = 0;
+    pthread_mutex_unlock(&rf_explorer_lock);
+}

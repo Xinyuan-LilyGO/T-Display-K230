@@ -677,6 +677,7 @@ static const app_item_t app_items[] = {
     {"Mic FFT", LV_SYMBOL_BARS, 0x22D3EE, PAGE_MIC_FFT},
     {"LoRa", LV_SYMBOL_UPLOAD, 0x7C3AED, PAGE_LORA},
     {"ADS-B", "1090", 0xF59E0B, PAGE_ADSB},
+    {"RF Explorer", "RF", 0x25C281, PAGE_RF_EXPLORER},
     {"Meshtastic", "MESH", 0x10B981, PAGE_MESHTASTIC},
 #if K230_ENABLE_DEV_APPS
     {"LoRa FLRC", "FLRC", 0xA855F7, PAGE_LORA_FLRC},
@@ -804,6 +805,8 @@ static const char *page_name(page_id_t page)
         return "LoRa";
     case PAGE_ADSB:
         return "ADS-B";
+    case PAGE_RF_EXPLORER:
+        return "RF Explorer";
     case PAGE_MESHTASTIC:
         return "Meshtastic";
     case PAGE_LORA_FLRC:
@@ -907,6 +910,7 @@ static int page_uses_lora_radio(page_id_t page)
 {
     return page == PAGE_LORA ||
            page == PAGE_ADSB ||
+           page == PAGE_RF_EXPLORER ||
            page == PAGE_LORA_FLRC ||
            page == PAGE_LORAWAN;
 }
@@ -6316,7 +6320,8 @@ static int app_item_visible(const app_item_t *item)
        !ui_extension_keyboard_base_available()) {
         return 0;
     }
-    if((item->page == PAGE_LORA || item->page == PAGE_LORA_FLRC ||
+    if((item->page == PAGE_LORA || item->page == PAGE_RF_EXPLORER ||
+        item->page == PAGE_LORA_FLRC ||
         item->page == PAGE_LORAWAN || item->page == PAGE_MESHTASTIC) &&
        ui_lora_hardware_available() != 1) {
         return 0;
@@ -13030,6 +13035,7 @@ static void cleanup_page_state(void)
     ui_adsb_cleanup();
     ui_halow_cleanup();
     ui_lora_flrc_cleanup();
+    ui_rf_explorer_cleanup();
     ui_lora_cleanup();
     ui_meshtastic_cleanup();
     ui_qr_scanner_cleanup();
@@ -14204,7 +14210,8 @@ static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
 
     (void)anim_ms;
 
-    if((page == PAGE_LORA || page == PAGE_ADSB || page == PAGE_LORA_FLRC ||
+    if((page == PAGE_LORA || page == PAGE_ADSB ||
+        page == PAGE_RF_EXPLORER || page == PAGE_LORA_FLRC ||
         page == PAGE_LORAWAN || page == PAGE_MESHTASTIC) &&
        ui_lora_hardware_available() != 1) {
         page = PAGE_HOME;
@@ -14326,6 +14333,9 @@ static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
         break;
     case PAGE_ADSB:
         ui_adsb_create(scr);
+        break;
+    case PAGE_RF_EXPLORER:
+        ui_rf_explorer_create(scr);
         break;
     case PAGE_MESHTASTIC:
         ui_meshtastic_create(scr);

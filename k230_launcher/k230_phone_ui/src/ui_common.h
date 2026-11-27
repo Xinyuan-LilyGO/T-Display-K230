@@ -67,6 +67,7 @@ typedef enum {
     PAGE_MIC_FFT,
     PAGE_LORA,
     PAGE_ADSB,
+    PAGE_RF_EXPLORER,
     PAGE_MESHTASTIC,
     PAGE_LORA_FLRC,
     PAGE_HALOW,
