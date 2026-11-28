@@ -686,7 +686,7 @@ static const app_item_t app_items[] = {
     {"LoRaWAN", "WAN", 0x14B8A6, PAGE_LORAWAN},
     {"NES", "NES", 0xF97316, PAGE_NES},
     {"Game Boy", "GB", 0x8CBF3F, PAGE_GAMEBOY},
-    {"AI", LV_SYMBOL_BARS, 0xFF6B6B, PAGE_AI},
+    {"Number Gesture", "123", 0xFF6B6B, PAGE_AI},
     {"Xiaozhi", "AI", 0x60A5FA, PAGE_XIAOZHI},
     {"PicoClaw", "PC", 0x38BDF8, PAGE_PICOCLAW},
     {"RTSP", LV_SYMBOL_VIDEO, 0x22C55E, PAGE_RTSP},
@@ -876,7 +876,7 @@ static const char *page_name(page_id_t page)
     case PAGE_FILES:
         return "MTP";
     case PAGE_AI:
-        return "AI";
+        return "Number Gesture";
     case PAGE_XIAOZHI:
         return "Xiaozhi";
     case PAGE_PICOCLAW:

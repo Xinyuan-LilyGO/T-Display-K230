@@ -84,6 +84,43 @@ foreach(face_detect_candidate ${FACE_DETECT_SRC_CANDIDATES})
     endif()
 endforeach()
 set(K230_PHONE_UI_FACE_DETECT_ENABLED 0)
+set(HAND_GESTURE_SRC_DIR "")
+set(HAND_GESTURE_COMMON_DIR "")
+set(HAND_GESTURE_SRC_CANDIDATES
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../ai_demo/sq_handkp_class
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../k230_linux_sdk/buildroot-overlay/package/ai_demo/sq_handkp_class
+)
+set(HAND_GESTURE_COMMON_CANDIDATES
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../ai_demo/common
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../k230_linux_sdk/buildroot-overlay/package/ai_demo/common
+)
+foreach(hand_gesture_candidate ${HAND_GESTURE_SRC_CANDIDATES})
+    if(EXISTS ${hand_gesture_candidate}/hand_detection.cc AND
+       EXISTS ${hand_gesture_candidate}/hand_keypoint.cc)
+        set(HAND_GESTURE_SRC_DIR ${hand_gesture_candidate})
+        break()
+    endif()
+endforeach()
+foreach(hand_gesture_common_candidate ${HAND_GESTURE_COMMON_CANDIDATES})
+    if(EXISTS ${hand_gesture_common_candidate}/ai_base.cc AND
+       EXISTS ${hand_gesture_common_candidate}/utils.cc)
+        set(HAND_GESTURE_COMMON_DIR ${hand_gesture_common_candidate})
+        break()
+    endif()
+endforeach()
+set(K230_GESTURE_RECOGNIZER_ENABLED 0)
+set(HAND_GESTURE_MODEL_DIR "")
+file(GLOB HAND_GESTURE_MODEL_CANDIDATES
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../../output/*/build/common/kmodel/ai_poc/kmodel
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../k230_linux_sdk/output/*/build/common/kmodel/ai_poc/kmodel
+)
+foreach(hand_gesture_model_candidate ${HAND_GESTURE_MODEL_CANDIDATES})
+    if(EXISTS ${hand_gesture_model_candidate}/hand_det.kmodel AND
+       EXISTS ${hand_gesture_model_candidate}/handkp_det.kmodel)
+        set(HAND_GESTURE_MODEL_DIR ${hand_gesture_model_candidate})
+        break()
+    endif()
+endforeach()
 set(AI_DEMO_KWS_SRC_DIR "")
 set(AI_DEMO_COMMON_SRC_DIR "")
 set(AI_DEMO_KWS_CANDIDATES
@@ -260,6 +297,47 @@ add_executable(k230_nrf52840_dfu k230_nrf52840_dfu.cpp)
 add_executable(k230_xiaozhi_probe k230_xiaozhi_probe.c)
 add_executable(k230_map_tile_downloader k230_map_tile_downloader.c)
 add_executable(k230_camera_focus_probe camera_focus_probe.c)
+if(HAND_GESTURE_SRC_DIR AND HAND_GESTURE_COMMON_DIR)
+    set(K230_GESTURE_RECOGNIZER_ENABLED 1)
+    add_executable(k230_gesture_recognizer
+        k230_gesture_recognizer.cpp
+        ${HAND_GESTURE_SRC_DIR}/hand_detection.cc
+        ${HAND_GESTURE_SRC_DIR}/hand_keypoint.cc
+        ${HAND_GESTURE_COMMON_DIR}/ai_base.cc
+        ${HAND_GESTURE_COMMON_DIR}/sensor_buf_manager.cc
+        ${HAND_GESTURE_COMMON_DIR}/utils.cc
+    )
+    target_include_directories(k230_gesture_recognizer PRIVATE
+        ${CMAKE_SYSROOT}/usr/include
+        ${CMAKE_SYSROOT}/usr/include/libdrm
+        ${CMAKE_SYSROOT}/usr/include/opencv4
+        ${HAND_GESTURE_SRC_DIR}
+        ${HAND_GESTURE_COMMON_DIR}
+    )
+    target_link_directories(k230_gesture_recognizer PRIVATE
+        ${CMAKE_SYSROOT}/usr/lib
+    )
+    target_link_libraries(k230_gesture_recognizer PRIVATE
+        -Wl,--start-group
+        Nncase.Runtime.Native
+        nncase.rt_modules.k230
+        functional_k230
+        opencv_imgcodecs
+        opencv_imgproc
+        opencv_core
+        sharpyuv
+        jpeg
+        webp
+        png
+        z
+        v4l2-drm
+        drm
+        display
+        mmz
+        pthread
+        -Wl,--end-group
+    )
+endif()
 if(AI_DEMO_KWS_SRC_DIR AND AI_DEMO_COMMON_SRC_DIR)
     set(K230_XIAOZHI_KWS_ENABLED 1)
     add_executable(k230_xiaozhi_kws
@@ -615,6 +693,12 @@ set(K230_PHONE_UI_INSTALL_TARGETS
     k230_camera_focus_probe
 )
 
+if(K230_GESTURE_RECOGNIZER_ENABLED)
+    list(APPEND K230_PHONE_UI_INSTALL_TARGETS
+        k230_gesture_recognizer
+    )
+endif()
+
 if(K230_XIAOZHI_KWS_ENABLED)
     list(APPEND K230_PHONE_UI_INSTALL_TARGETS
         k230_xiaozhi_kws
@@ -648,6 +732,7 @@ if(K230_ENABLE_DEV_APPS)
 endif()
 install(PROGRAMS ${CMAKE_CURRENT_SOURCE_DIR}/k230_storage_expand.sh
         ${CMAKE_CURRENT_SOURCE_DIR}/k230_picoclaw_ctl.sh
+        ${CMAKE_CURRENT_SOURCE_DIR}/vision_lab_gesture.sh
         DESTINATION /root/app/k230_phone_ui)
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/fonts DESTINATION /root/app/k230_phone_ui)
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/data DESTINATION /root/app/k230_phone_ui)
@@ -660,3 +745,11 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/models/xiaozhi_kws.kmodel)
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/models/xiaozhi_kws.kmodel
             DESTINATION /root/app/k230_phone_ui/models)
 endif()
+if(HAND_GESTURE_MODEL_DIR)
+    install(FILES
+            ${HAND_GESTURE_MODEL_DIR}/hand_det.kmodel
+            ${HAND_GESTURE_MODEL_DIR}/handkp_det.kmodel
+            DESTINATION /root/app/k230_phone_ui/models)
+endif()
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/models/GESTURE_MODELS.md
+        DESTINATION /root/app/k230_phone_ui/models)

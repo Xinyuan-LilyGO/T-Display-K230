@@ -4,7 +4,6 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,791 +11,431 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 #include <lvgl/src/misc/cache/instance/lv_image_cache.h>
 
-#define AI_DEMO_LOG "/tmp/k230_ai_demo.log"
-#define AI_DEMO_LOG_TEXT_MAX 1536
-#define AI_DEMO_PREVIEW_RAW "/tmp/k230_ai_demo_preview.rgb565"
-#define AI_DEMO_PREVIEW_W 488
-#define AI_DEMO_PREVIEW_H 244
-#define AI_DEMO_PREVIEW_BYTES (AI_DEMO_PREVIEW_W * AI_DEMO_PREVIEW_H * 2)
+#define VISION_SCRIPT "/root/app/k230_phone_ui/vision_lab_gesture.sh"
+#define VISION_HELPER "/root/app/k230_phone_ui/k230_gesture_recognizer"
+#define VISION_HAND_MODEL "/root/app/k230_phone_ui/models/hand_det.kmodel"
+#define VISION_KEYPOINT_MODEL "/root/app/k230_phone_ui/models/handkp_det.kmodel"
+#define VISION_PREVIEW_RAW "/tmp/k230_vision_live.rgb565"
+#define VISION_LIVE_STATUS "/tmp/k230_vision_live.status"
+#define VISION_LOG "/tmp/k230_vision_lab.log"
 
-typedef struct {
-    const char *title;
-    const char *subtitle;
-    const char *workdir;
-    const char *command;
-    const char *script_path;
-    const char *required_path;
-    const char *result_path;
-    int long_running;
-    uint32_t color;
-} ai_demo_t;
-
-static const ai_demo_t ai_demos[] = {
-    {
-        "AI2D + KPU",
-        "Offline resize and KPU self-test",
-        "/root/app/ai2d_kpu",
-        "sh ./run.sh",
-        "/root/app/ai2d_kpu/run.sh",
-        "/root/app/ai2d_kpu/ai2d_kpu.elf",
-        "/root/app/ai2d_kpu/result.bin",
-        0,
-        0x3DA5FF,
-    },
-    {
-        "Face image",
-        "Run face detection on bundled test.jpg",
-        "/root/app/face_detect",
-        "sh ./face_detect_image.sh",
-        "/root/app/face_detect/face_detect_image.sh",
-        "/root/app/face_detect/test.jpg",
-        "/root/app/face_detect/face_detection_result.jpg",
-        0,
-        0x25C281,
-    },
-    {
-        "Face camera",
-        "Live ISP demo, may take display ownership",
-        "/root/app/face_detect",
-        "sh ./face_detect_video.sh",
-        "/root/app/face_detect/face_detect_video.sh",
-        "/root/app/face_detect/face_detect.elf",
-        NULL,
-        1,
-        0xEC4899,
-    },
+enum {
+    SEG_A = 1 << 0,
+    SEG_B = 1 << 1,
+    SEG_C = 1 << 2,
+    SEG_D = 1 << 3,
+    SEG_E = 1 << 4,
+    SEG_F = 1 << 5,
+    SEG_G = 1 << 6,
 };
 
-static pthread_mutex_t ai_demo_lock = PTHREAD_MUTEX_INITIALIZER;
-static lv_obj_t *ai_demo_status_label;
-static lv_obj_t *ai_demo_active_label;
-static lv_obj_t *ai_demo_result_label;
-static lv_obj_t *ai_demo_preview_image;
-static lv_obj_t *ai_demo_preview_placeholder;
-static lv_obj_t *ai_demo_log_label;
-static lv_obj_t *ai_demo_buttons[sizeof(ai_demos) / sizeof(ai_demos[0])];
-static lv_obj_t *ai_demo_stop_btn;
-static lv_timer_t *ai_demo_timer;
-static pid_t ai_demo_pid = -1;
-static int ai_demo_active_index = -1;
-static int ai_demo_stop_requested;
-static uint64_t ai_demo_stop_request_us;
-static char ai_demo_status_text[192] = "Ready";
-static char ai_demo_result_text[192] = "No result yet";
-static char ai_demo_preview_source[256];
-static time_t ai_demo_preview_mtime;
-static uint8_t *ai_demo_preview_pixels;
-static lv_image_dsc_t ai_demo_preview_dsc;
+static lv_obj_t *vision_status_label;
+static lv_obj_t *vision_gesture_label;
+static lv_obj_t *vision_detail_label;
+static lv_obj_t *vision_fps_label;
+static lv_obj_t *vision_preview;
+static lv_obj_t *vision_placeholder;
+static lv_obj_t *vision_digit_placeholder;
+static lv_obj_t *vision_segments[7];
+static lv_timer_t *vision_timer;
+static pid_t vision_pid = -1;
+static uint64_t vision_stop_started_us;
+static uint8_t *vision_preview_pixels;
+static size_t vision_preview_bytes;
+static int vision_preview_w;
+static int vision_preview_h;
+static unsigned vision_last_sequence;
+static int vision_page_active;
+static lv_image_dsc_t vision_preview_dsc;
+static char vision_status[96] = "Starting camera...";
+static char vision_gesture[96] = "Show a number";
+static char vision_detail[128] = "Recognition starts automatically.";
+static char vision_fps[32] = "-- fps";
 
-static size_t ai_demo_count(void)
+static int vision_resources_ready(void)
 {
-    return sizeof(ai_demos) / sizeof(ai_demos[0]);
+    return access(VISION_SCRIPT, X_OK) == 0 &&
+           access(VISION_HELPER, X_OK) == 0 &&
+           access(VISION_HAND_MODEL, R_OK) == 0 &&
+           access(VISION_KEYPOINT_MODEL, R_OK) == 0;
 }
 
-static int ai_demo_available(const ai_demo_t *demo)
+static const char *vision_gesture_title(const char *gesture)
 {
-    return ui_path_exists(demo->script_path) &&
-           (!demo->required_path || ui_path_exists(demo->required_path));
+    if(strcmp(gesture, "fist") == 0) return "Number zero";
+    if(strcmp(gesture, "one") == 0) return "Number one";
+    if(strcmp(gesture, "yeah") == 0) return "Number two";
+    if(strcmp(gesture, "three") == 0) return "Number three";
+    if(strcmp(gesture, "four") == 0) return "Number four";
+    if(strcmp(gesture, "five") == 0) return "Number five";
+    if(strcmp(gesture, "six") == 0) return "Number six";
+    if(strcmp(gesture, "gun") == 0) return "Finger gun";
+    if(strcmp(gesture, "love") == 0) return "Love sign";
+    if(strcmp(gesture, "thumbUp") == 0) return "Thumbs up";
+    if(strcmp(gesture, "no_hand") == 0) return "Show a number";
+    return "Gesture unclear";
 }
 
-static long ai_demo_file_size(const char *path)
+static unsigned vision_digit_pattern(const char *gesture)
 {
-    struct stat st;
-
-    if(!path || stat(path, &st) != 0) {
-        return -1;
-    }
-    return (long)st.st_size;
-}
-
-static time_t ai_demo_file_mtime(const char *path)
-{
-    struct stat st;
-
-    if(!path || stat(path, &st) != 0) {
-        return 0;
-    }
-    return st.st_mtime;
-}
-
-static int ai_demo_shell_quote(const char *in, char *out, size_t out_len)
-{
-    size_t pos = 0;
-
-    if(!in || !out || out_len < 3) {
-        return -1;
-    }
-
-    out[pos++] = '\'';
-    for(size_t i = 0; in[i] != '\0'; i++) {
-        if(in[i] == '\'') {
-            if(pos + 4 >= out_len) {
-                break;
-            }
-            out[pos++] = '\'';
-            out[pos++] = '\\';
-            out[pos++] = '\'';
-            out[pos++] = '\'';
-        } else {
-            if(pos + 2 >= out_len) {
-                break;
-            }
-            out[pos++] = in[i];
-        }
-    }
-    out[pos++] = '\'';
-    out[pos] = '\0';
+    if(strcmp(gesture, "fist") == 0)
+        return SEG_A | SEG_B | SEG_C | SEG_D | SEG_E | SEG_F;
+    if(strcmp(gesture, "one") == 0)
+        return SEG_B | SEG_C;
+    if(strcmp(gesture, "yeah") == 0)
+        return SEG_A | SEG_B | SEG_D | SEG_E | SEG_G;
+    if(strcmp(gesture, "three") == 0)
+        return SEG_A | SEG_B | SEG_C | SEG_D | SEG_G;
+    if(strcmp(gesture, "four") == 0)
+        return SEG_B | SEG_C | SEG_F | SEG_G;
+    if(strcmp(gesture, "five") == 0)
+        return SEG_A | SEG_C | SEG_D | SEG_F | SEG_G;
+    if(strcmp(gesture, "six") == 0)
+        return SEG_A | SEG_C | SEG_D | SEG_E | SEG_F | SEG_G;
     return 0;
 }
 
-static void ai_demo_append_log(const char *text)
+static void vision_show_digit(const char *gesture)
 {
-    FILE *fp = fopen(AI_DEMO_LOG, "a");
+    unsigned pattern = vision_digit_pattern(gesture);
 
-    if(!fp) {
-        return;
+    for(size_t i = 0; i < 7; i++) {
+        if(!vision_segments[i]) continue;
+        if(pattern & (1U << i))
+            lv_obj_clear_flag(vision_segments[i], LV_OBJ_FLAG_HIDDEN);
+        else
+            lv_obj_add_flag(vision_segments[i], LV_OBJ_FLAG_HIDDEN);
     }
-    fprintf(fp, "%s\n", text ? text : "");
-    fclose(fp);
-}
-
-static void ai_demo_reset_log(const ai_demo_t *demo)
-{
-    FILE *fp = fopen(AI_DEMO_LOG, "w");
-    time_t now = time(NULL);
-    struct tm tm_now;
-    char now_text[48];
-
-    if(!fp) {
-        return;
-    }
-
-    localtime_r(&now, &tm_now);
-    strftime(now_text, sizeof(now_text), "%Y-%m-%d %H:%M:%S", &tm_now);
-    fprintf(fp, "=== %s ===\n", now_text);
-    fprintf(fp, "demo: %s\n", demo->title);
-    fprintf(fp, "workdir: %s\n", demo->workdir);
-    fprintf(fp, "command: %s\n\n", demo->command);
-    fclose(fp);
-}
-
-static int ai_demo_convert_preview(const char *path)
-{
-    char quoted[512];
-    char cmd[1024];
-    int rc;
-
-    unlink(AI_DEMO_PREVIEW_RAW);
-
-    if(!path || !ui_path_exists(path)) {
-        return 0;
-    }
-    if(access("/usr/bin/ffmpeg", X_OK) != 0) {
-        ai_demo_append_log("preview: ffmpeg missing");
-        return 0;
-    }
-    if(ai_demo_shell_quote(path, quoted, sizeof(quoted)) != 0) {
-        ai_demo_append_log("preview: quote failed");
-        return 0;
-    }
-
-    snprintf(cmd, sizeof(cmd),
-             "ffmpeg -y -nostdin -hide_banner -loglevel error -i %s "
-             "-vf 'scale=%d:%d:force_original_aspect_ratio=decrease,"
-             "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=0x0B1016' "
-             "-pix_fmt rgb565le -f rawvideo " AI_DEMO_PREVIEW_RAW
-             " >>" AI_DEMO_LOG " 2>&1",
-             quoted, AI_DEMO_PREVIEW_W, AI_DEMO_PREVIEW_H,
-             AI_DEMO_PREVIEW_W, AI_DEMO_PREVIEW_H);
-    rc = system(cmd);
-    if(ui_shell_exit_code(rc) != 0 ||
-       ai_demo_file_size(AI_DEMO_PREVIEW_RAW) != AI_DEMO_PREVIEW_BYTES) {
-        ai_demo_append_log("preview: convert failed");
-        return 0;
-    }
-
-    ai_demo_append_log("preview: ready");
-    return 1;
-}
-
-static int ai_demo_load_preview_pixels(void)
-{
-    FILE *fp;
-    size_t bytes_read;
-
-    if(ai_demo_file_size(AI_DEMO_PREVIEW_RAW) != AI_DEMO_PREVIEW_BYTES) {
-        return 0;
-    }
-
-    if(!ai_demo_preview_pixels) {
-        ai_demo_preview_pixels = malloc(AI_DEMO_PREVIEW_BYTES);
-        if(!ai_demo_preview_pixels) {
-            ai_demo_append_log("preview: alloc failed");
-            return 0;
-        }
-    }
-
-    fp = fopen(AI_DEMO_PREVIEW_RAW, "rb");
-    if(!fp) {
-        return 0;
-    }
-    bytes_read = fread(ai_demo_preview_pixels, 1, AI_DEMO_PREVIEW_BYTES, fp);
-    fclose(fp);
-    if(bytes_read != AI_DEMO_PREVIEW_BYTES) {
-        return 0;
-    }
-
-    memset(&ai_demo_preview_dsc, 0, sizeof(ai_demo_preview_dsc));
-    ai_demo_preview_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-    ai_demo_preview_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
-    ai_demo_preview_dsc.header.w = AI_DEMO_PREVIEW_W;
-    ai_demo_preview_dsc.header.h = AI_DEMO_PREVIEW_H;
-    ai_demo_preview_dsc.header.stride = AI_DEMO_PREVIEW_W * 2;
-    ai_demo_preview_dsc.data_size = AI_DEMO_PREVIEW_BYTES;
-    ai_demo_preview_dsc.data = ai_demo_preview_pixels;
-    return 1;
-}
-
-static void ai_demo_update_preview(void)
-{
-    const char *path = NULL;
-    time_t mtime = 0;
-
-    if(ui_path_exists("/root/app/face_detect/face_detection_result.jpg")) {
-        path = "/root/app/face_detect/face_detection_result.jpg";
-        mtime = ai_demo_file_mtime(path);
-    }
-
-    if(!ai_demo_preview_image || !ai_demo_preview_placeholder) {
-        return;
-    }
-
-    if(!path || !mtime) {
-        lv_image_set_src(ai_demo_preview_image, NULL);
-        lv_obj_add_flag(ai_demo_preview_image, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_clear_flag(ai_demo_preview_placeholder, LV_OBJ_FLAG_HIDDEN);
-        ai_demo_preview_source[0] = '\0';
-        ai_demo_preview_mtime = 0;
-        return;
-    }
-
-    if(strcmp(ai_demo_preview_source, path) != 0 ||
-       ai_demo_preview_mtime != mtime) {
-        snprintf(ai_demo_preview_source, sizeof(ai_demo_preview_source), "%s",
-                 path);
-        ai_demo_preview_mtime = mtime;
-        if(!ai_demo_convert_preview(path)) {
-            lv_image_set_src(ai_demo_preview_image, NULL);
-            lv_obj_add_flag(ai_demo_preview_image, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_clear_flag(ai_demo_preview_placeholder, LV_OBJ_FLAG_HIDDEN);
-            return;
-        }
-    }
-
-    if(ai_demo_load_preview_pixels()) {
-        lv_image_cache_drop(&ai_demo_preview_dsc);
-        lv_image_set_src(ai_demo_preview_image, &ai_demo_preview_dsc);
-        lv_obj_clear_flag(ai_demo_preview_image, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(ai_demo_preview_placeholder, LV_OBJ_FLAG_HIDDEN);
+    if(vision_digit_placeholder) {
+        if(pattern)
+            lv_obj_add_flag(vision_digit_placeholder, LV_OBJ_FLAG_HIDDEN);
+        else
+            lv_obj_clear_flag(vision_digit_placeholder, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
-static int ai_demo_spawn(const ai_demo_t *demo, pid_t *out_pid)
+static void vision_set_result(const char *gesture, int hands, double fps)
+{
+    snprintf(vision_gesture, sizeof(vision_gesture), "%s",
+             vision_gesture_title(gesture));
+    snprintf(vision_fps, sizeof(vision_fps), "%.1f fps", fps);
+    if(hands <= 0) {
+        snprintf(vision_detail, sizeof(vision_detail), "%s",
+                 "Move one hand into the camera view.");
+    } else if(strcmp(gesture, "other") == 0) {
+        snprintf(vision_detail, sizeof(vision_detail), "%s",
+                 "Hold the number clearly for a moment.");
+    } else {
+        snprintf(vision_detail, sizeof(vision_detail), "%s",
+                 "Recognizing continuously");
+    }
+    snprintf(vision_status, sizeof(vision_status), "%s", "Live recognition");
+    vision_show_digit(gesture);
+}
+
+static int vision_spawn(void)
 {
     pid_t pid;
+    char width[16];
+    char height[16];
 
-    ai_demo_reset_log(demo);
+    snprintf(width, sizeof(width), "%d", vision_preview_w);
+    snprintf(height, sizeof(height), "%d", vision_preview_h);
     pid = fork();
-    if(pid < 0) {
-        return -1;
-    }
-
+    if(pid < 0) return -1;
     if(pid == 0) {
-        int null_fd;
+        int null_fd = open("/dev/null", O_RDONLY);
         int log_fd;
 
         setsid();
-
-        null_fd = open("/dev/null", O_RDWR);
+        log_fd = open(VISION_LOG, O_CREAT | O_WRONLY | O_TRUNC, 0644);
         if(null_fd >= 0) {
             dup2(null_fd, STDIN_FILENO);
-            if(null_fd > STDERR_FILENO) {
-                close(null_fd);
-            }
+            if(null_fd > STDERR_FILENO) close(null_fd);
         }
-
-        log_fd = open(AI_DEMO_LOG, O_CREAT | O_WRONLY | O_APPEND, 0644);
         if(log_fd >= 0) {
             dup2(log_fd, STDOUT_FILENO);
             dup2(log_fd, STDERR_FILENO);
-            if(log_fd > STDERR_FILENO) {
-                close(log_fd);
-            }
+            if(log_fd > STDERR_FILENO) close(log_fd);
         }
-
-        if(chdir(demo->workdir) != 0) {
-            perror("chdir");
-            _exit(126);
-        }
-
-        execl("/bin/sh", "sh", "-c", demo->command, (char *)NULL);
-        perror("execl");
+        execl(VISION_SCRIPT, VISION_SCRIPT, width, height, (char *)NULL);
         _exit(127);
     }
-
-    *out_pid = pid;
+    vision_pid = pid;
     return 0;
 }
 
-static void ai_demo_finish_locked(int status)
+static void vision_start(void)
 {
-    const ai_demo_t *demo = NULL;
-    int code = -1;
-
-    if(ai_demo_active_index >= 0 &&
-       ai_demo_active_index < (int)ai_demo_count()) {
-        demo = &ai_demos[ai_demo_active_index];
-    }
-
-    if(WIFEXITED(status)) {
-        code = WEXITSTATUS(status);
-    } else if(WIFSIGNALED(status)) {
-        code = 128 + WTERMSIG(status);
-    }
-
-    if(ai_demo_stop_requested) {
-        snprintf(ai_demo_status_text, sizeof(ai_demo_status_text), "%s",
-                 "Stopped");
-    } else if(code == 0) {
-        snprintf(ai_demo_status_text, sizeof(ai_demo_status_text), "%s",
-                 "Completed");
-    } else {
-        snprintf(ai_demo_status_text, sizeof(ai_demo_status_text),
-                 "Failed rc=%d", code);
-    }
-
-    if(demo && demo->result_path) {
-        if(ui_path_exists(demo->result_path)) {
-            snprintf(ai_demo_result_text, sizeof(ai_demo_result_text),
-                     "Result: %s", demo->result_path);
-        } else {
-            snprintf(ai_demo_result_text, sizeof(ai_demo_result_text),
-                     "Result missing: %s", demo->result_path);
-        }
-    } else if(demo && demo->long_running && ai_demo_stop_requested) {
-        snprintf(ai_demo_result_text, sizeof(ai_demo_result_text), "%s",
-                 "Camera demo stopped");
-    }
-
-    ai_demo_pid = -1;
-    ai_demo_active_index = -1;
-    ai_demo_stop_requested = 0;
-    ai_demo_stop_request_us = 0;
-}
-
-static void ai_demo_poll_process(void)
-{
-    pid_t pid;
-    int status = 0;
-
-    pthread_mutex_lock(&ai_demo_lock);
-    pid = ai_demo_pid;
-    if(pid <= 0) {
-        pthread_mutex_unlock(&ai_demo_lock);
+    if(vision_pid > 0) return;
+    vision_last_sequence = 0;
+    if(!vision_resources_ready()) {
+        snprintf(vision_status, sizeof(vision_status), "%s",
+                 "Gesture resources missing");
+        snprintf(vision_gesture, sizeof(vision_gesture), "%s",
+                 "Feature unavailable");
         return;
     }
-
-    if(ai_demo_stop_requested &&
-       ai_demo_stop_request_us &&
-       ui_monotonic_us() - ai_demo_stop_request_us > 2000000ULL) {
-        kill(-pid, SIGKILL);
-        ai_demo_stop_request_us = 0;
-        ai_demo_append_log("Forced SIGKILL after stop timeout");
+    if(vision_spawn() != 0) {
+        snprintf(vision_status, sizeof(vision_status), "%s", "Unable to start");
+        snprintf(vision_detail, sizeof(vision_detail), "%s", strerror(errno));
+        return;
     }
-    pthread_mutex_unlock(&ai_demo_lock);
-
-    pid = waitpid(pid, &status, WNOHANG);
-    if(pid > 0) {
-        pthread_mutex_lock(&ai_demo_lock);
-        ai_demo_finish_locked(status);
-        pthread_mutex_unlock(&ai_demo_lock);
-        app_request_fast_refresh();
-    }
+    snprintf(vision_status, sizeof(vision_status), "%s", "Starting camera...");
+    snprintf(vision_gesture, sizeof(vision_gesture), "%s", "Show a number");
+    snprintf(vision_detail, sizeof(vision_detail), "%s",
+             "Recognition starts automatically.");
 }
 
-static void ai_demo_read_log_tail(char *buf, size_t len)
+static int vision_load_live_frame(void)
 {
     FILE *fp;
-    long size;
-    long start;
+    unsigned sequence;
+    char gesture[64];
+    int hands;
+    double fps;
+    size_t expected = (size_t)vision_preview_w * (size_t)vision_preview_h * 2U;
     size_t got;
+    struct stat st;
 
-    if(!buf || len == 0) {
-        return;
-    }
-    buf[0] = '\0';
-
-    fp = fopen(AI_DEMO_LOG, "r");
-    if(!fp) {
-        snprintf(buf, len, "%s", ui_tr("No log yet"));
-        return;
-    }
-
-    if(fseek(fp, 0, SEEK_END) != 0) {
+    fp = fopen(VISION_LIVE_STATUS, "r");
+    if(!fp) return 0;
+    if(fscanf(fp, "%u %63s %d %lf", &sequence, gesture, &hands, &fps) != 4) {
         fclose(fp);
-        snprintf(buf, len, "%s", ui_tr("Log unavailable"));
-        return;
+        return 0;
     }
-
-    size = ftell(fp);
-    if(size < 0) {
-        fclose(fp);
-        snprintf(buf, len, "%s", ui_tr("Log unavailable"));
-        return;
-    }
-
-    start = size > (long)(len - 1U) ? size - (long)(len - 1U) : 0;
-    if(fseek(fp, start, SEEK_SET) != 0) {
-        fclose(fp);
-        snprintf(buf, len, "%s", ui_tr("Log unavailable"));
-        return;
-    }
-
-    got = fread(buf, 1, len - 1U, fp);
-    buf[got] = '\0';
     fclose(fp);
+    if(sequence == vision_last_sequence || sequence == 0U) return 0;
+    if(stat(VISION_PREVIEW_RAW, &st) != 0 || (size_t)st.st_size != expected)
+        return 0;
 
-    if(start > 0) {
-        char *newline = strchr(buf, '\n');
-        if(newline && newline[1]) {
-            memmove(buf, newline + 1, strlen(newline + 1) + 1U);
-        }
+    if(vision_preview_bytes != expected) {
+        if(vision_preview_dsc.data) lv_image_cache_drop(&vision_preview_dsc);
+        free(vision_preview_pixels);
+        vision_preview_pixels = malloc(expected);
+        vision_preview_bytes = vision_preview_pixels ? expected : 0;
     }
+    if(!vision_preview_pixels) return 0;
+    fp = fopen(VISION_PREVIEW_RAW, "rb");
+    if(!fp) return 0;
+    got = fread(vision_preview_pixels, 1, expected, fp);
+    fclose(fp);
+    if(got != expected) return 0;
 
-    if(!buf[0]) {
-        snprintf(buf, len, "%s", ui_tr("No log yet"));
+    memset(&vision_preview_dsc, 0, sizeof(vision_preview_dsc));
+    vision_preview_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    vision_preview_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    vision_preview_dsc.header.w = vision_preview_w;
+    vision_preview_dsc.header.h = vision_preview_h;
+    vision_preview_dsc.header.stride = vision_preview_w * 2;
+    vision_preview_dsc.data_size = expected;
+    vision_preview_dsc.data = vision_preview_pixels;
+    vision_last_sequence = sequence;
+    vision_set_result(gesture, hands, fps);
+    return 1;
+}
+
+static void vision_update_ui(int new_frame)
+{
+    if(vision_status_label) lv_label_set_text(vision_status_label, ui_tr(vision_status));
+    if(vision_gesture_label) lv_label_set_text(vision_gesture_label, ui_tr(vision_gesture));
+    if(vision_detail_label) lv_label_set_text(vision_detail_label, ui_tr(vision_detail));
+    if(vision_fps_label) lv_label_set_text(vision_fps_label, vision_fps);
+    if(new_frame && vision_preview && vision_preview_dsc.data) {
+        lv_image_cache_drop(&vision_preview_dsc);
+        lv_image_set_src(vision_preview, &vision_preview_dsc);
+        lv_obj_clear_flag(vision_preview, LV_OBJ_FLAG_HIDDEN);
+        if(vision_placeholder)
+            lv_obj_add_flag(vision_placeholder, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
-static void ai_demo_update_ui(void)
+static void vision_finish(int status)
 {
-    char status[sizeof(ai_demo_status_text)];
-    char result[sizeof(ai_demo_result_text)];
-    char active[128];
-    char log_text[AI_DEMO_LOG_TEXT_MAX];
-    pid_t pid;
-    int active_index;
+    int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 
-    pthread_mutex_lock(&ai_demo_lock);
-    snprintf(status, sizeof(status), "%s", ai_demo_status_text);
-    snprintf(result, sizeof(result), "%s", ai_demo_result_text);
-    pid = ai_demo_pid;
-    active_index = ai_demo_active_index;
-    if(active_index >= 0 && active_index < (int)ai_demo_count()) {
-        snprintf(active, sizeof(active), "%s pid=%ld",
-                 ai_demos[active_index].title, (long)pid);
+    vision_pid = -1;
+    vision_stop_started_us = 0;
+    if(!vision_page_active) return;
+    if(code == 4) {
+        snprintf(vision_status, sizeof(vision_status), "%s", "Camera is busy");
+        snprintf(vision_detail, sizeof(vision_detail), "%s",
+                 "Close other camera features first.");
     } else {
-        snprintf(active, sizeof(active), "%s", "Idle");
-    }
-    pthread_mutex_unlock(&ai_demo_lock);
-
-    if(ai_demo_status_label) {
-        lv_label_set_text(ai_demo_status_label, ui_tr(status));
-        lv_obj_set_style_text_color(ai_demo_status_label,
-                                    lv_color_hex(pid > 0 ? 0xF5A524 :
-                                                 (strncmp(status, "Failed", 6) == 0 ?
-                                                  0xEF4D5A : 0x9AA4AF)),
-                                    0);
-    }
-
-    if(ai_demo_active_label) {
-        lv_label_set_text(ai_demo_active_label, active);
-    }
-
-    if(ai_demo_result_label) {
-        lv_label_set_text(ai_demo_result_label, result);
-    }
-
-    ai_demo_update_preview();
-
-    for(size_t i = 0; i < ai_demo_count(); i++) {
-        if(!ai_demo_buttons[i]) {
-            continue;
-        }
-        if(pid > 0 || !ai_demo_available(&ai_demos[i])) {
-            lv_obj_add_state(ai_demo_buttons[i], LV_STATE_DISABLED);
-        } else {
-            lv_obj_clear_state(ai_demo_buttons[i], LV_STATE_DISABLED);
-        }
-    }
-
-    if(ai_demo_stop_btn) {
-        if(pid > 0) {
-            lv_obj_clear_state(ai_demo_stop_btn, LV_STATE_DISABLED);
-        } else {
-            lv_obj_add_state(ai_demo_stop_btn, LV_STATE_DISABLED);
-        }
-    }
-
-    if(ai_demo_log_label) {
-        ai_demo_read_log_tail(log_text, sizeof(log_text));
-        lv_label_set_text(ai_demo_log_label, log_text);
+        snprintf(vision_status, sizeof(vision_status), "%s", "Recognition failed");
+        snprintf(vision_detail, sizeof(vision_detail), "%s",
+                 "Leave this page and open it again to retry.");
     }
 }
 
-static void ai_demo_timer_cb(lv_timer_t *timer)
+static void vision_timer_cb(lv_timer_t *timer)
 {
+    int status;
+    pid_t result;
+    int new_frame = 0;
     (void)timer;
-    ai_demo_poll_process();
-    ai_demo_update_ui();
 
-    if(!ai_demo_status_label && ai_demo_pid <= 0 && ai_demo_timer) {
-        lv_timer_delete(ai_demo_timer);
-        ai_demo_timer = NULL;
+    if(vision_pid > 0) {
+        if(vision_stop_started_us &&
+           ui_monotonic_us() - vision_stop_started_us > 2000000ULL) {
+            kill(-vision_pid, SIGKILL);
+            vision_stop_started_us = 0;
+        }
+        result = waitpid(vision_pid, &status, WNOHANG);
+        if(result > 0) vision_finish(status);
+    }
+    if(vision_page_active && vision_pid > 0)
+        new_frame = vision_load_live_frame();
+    if(vision_status_label) vision_update_ui(new_frame);
+    if(new_frame) app_request_fast_refresh();
+    if(!vision_page_active && vision_pid <= 0 && vision_timer) {
+        lv_timer_delete(vision_timer);
+        vision_timer = NULL;
     }
 }
 
-static void ai_demo_start_event_cb(lv_event_t *event)
+static lv_obj_t *vision_segment(lv_obj_t *parent, int x, int y, int w, int h)
 {
-    int index = (int)(intptr_t)lv_event_get_user_data(event);
-    const ai_demo_t *demo;
-    pid_t pid;
-
-    if(index < 0 || index >= (int)ai_demo_count()) {
-        return;
-    }
-
-    demo = &ai_demos[index];
-    if(!ai_demo_available(demo)) {
-        pthread_mutex_lock(&ai_demo_lock);
-        snprintf(ai_demo_status_text, sizeof(ai_demo_status_text), "%s",
-                 "Demo files missing");
-        pthread_mutex_unlock(&ai_demo_lock);
-        ai_demo_update_ui();
-        return;
-    }
-
-    pthread_mutex_lock(&ai_demo_lock);
-    if(ai_demo_pid > 0) {
-        pthread_mutex_unlock(&ai_demo_lock);
-        return;
-    }
-    pthread_mutex_unlock(&ai_demo_lock);
-
-    if(ai_demo_spawn(demo, &pid) != 0) {
-        pthread_mutex_lock(&ai_demo_lock);
-        snprintf(ai_demo_status_text, sizeof(ai_demo_status_text),
-                 "Start failed: %s", strerror(errno));
-        pthread_mutex_unlock(&ai_demo_lock);
-        ai_demo_update_ui();
-        return;
-    }
-
-    pthread_mutex_lock(&ai_demo_lock);
-    ai_demo_pid = pid;
-    ai_demo_active_index = index;
-    ai_demo_stop_requested = 0;
-    ai_demo_stop_request_us = 0;
-    snprintf(ai_demo_status_text, sizeof(ai_demo_status_text), "%s",
-             demo->long_running ? "Running, tap Stop to exit" : "Running");
-    snprintf(ai_demo_result_text, sizeof(ai_demo_result_text), "%s",
-             demo->result_path ? "Waiting for result" : "Live demo active");
-    pthread_mutex_unlock(&ai_demo_lock);
-
-    if(!ai_demo_timer) {
-        ai_demo_timer = lv_timer_create(ai_demo_timer_cb, 600, NULL);
-    }
-    ai_demo_update_ui();
-    app_request_fast_refresh();
+    lv_obj_t *segment = lv_obj_create(parent);
+    lv_obj_set_pos(segment, x, y);
+    lv_obj_set_size(segment, w, h);
+    lv_obj_set_style_radius(segment, 5, 0);
+    lv_obj_set_style_border_width(segment, 0, 0);
+    lv_obj_set_style_bg_color(segment, lv_color_hex(0x20A4F3), 0);
+    lv_obj_set_style_shadow_width(segment, 12, 0);
+    lv_obj_set_style_shadow_color(segment, lv_color_hex(0x20A4F3), 0);
+    lv_obj_set_style_shadow_opa(segment, LV_OPA_30, 0);
+    lv_obj_clear_flag(segment, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(segment, LV_OBJ_FLAG_HIDDEN);
+    return segment;
 }
 
-static void ai_demo_stop_event_cb(lv_event_t *event)
+static void vision_create_digit(lv_obj_t *parent, int width)
 {
-    pid_t pid;
+    int base_x = (width - 188) / 2;
 
-    (void)event;
-
-    pthread_mutex_lock(&ai_demo_lock);
-    pid = ai_demo_pid;
-    if(pid > 0 && !ai_demo_stop_requested) {
-        ai_demo_stop_requested = 1;
-        ai_demo_stop_request_us = ui_monotonic_us();
-        snprintf(ai_demo_status_text, sizeof(ai_demo_status_text), "%s",
-                 "Stopping");
-        kill(-pid, SIGTERM);
-        ai_demo_append_log("Sent SIGTERM");
-    }
-    pthread_mutex_unlock(&ai_demo_lock);
-
-    ai_demo_update_ui();
-    app_request_fast_refresh();
-}
-
-static void ai_demo_refresh_log_event_cb(lv_event_t *event)
-{
-    (void)event;
-    ai_demo_update_ui();
-    app_request_fast_refresh();
-}
-
-static lv_obj_t *ai_demo_card(lv_obj_t *parent, int y, int index)
-{
-    const ai_demo_t *demo = &ai_demos[index];
-    int available = ai_demo_available(demo);
-    lv_obj_t *card;
-    lv_obj_t *icon_box;
-    lv_obj_t *icon;
-    lv_obj_t *title;
-    lv_obj_t *subtitle;
-    lv_obj_t *state;
-    lv_obj_t *btn;
-
-    card = ui_panel(parent, 24, y, 520, 136);
-    lv_obj_set_style_bg_color(card, lv_color_hex(0x121923), 0);
-
-    icon_box = lv_obj_create(card);
-    lv_obj_set_size(icon_box, 56, 56);
-    lv_obj_align(icon_box, LV_ALIGN_TOP_LEFT, 0, 2);
-    lv_obj_set_style_radius(icon_box, 8, 0);
-    lv_obj_set_style_border_width(icon_box, 0, 0);
-    lv_obj_set_style_bg_opa(icon_box, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(icon_box, lv_color_hex(demo->color), 0);
-    lv_obj_clear_flag(icon_box, LV_OBJ_FLAG_SCROLLABLE);
-
-    icon = ui_label(icon_box, demo->long_running ? LV_SYMBOL_VIDEO : LV_SYMBOL_BARS,
-                    &lv_font_montserrat_22, 0xFFFFFF);
-    lv_obj_center(icon);
-    ui_make_click_forwarder(icon);
-
-    title = ui_label(card, demo->title, &lv_font_montserrat_20, 0xF2F5F8);
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 72, 0);
-    subtitle = ui_label(card, demo->subtitle, &lv_font_montserrat_14, 0x9AA4AF);
-    lv_obj_set_width(subtitle, 300);
-    lv_label_set_long_mode(subtitle, LV_LABEL_LONG_DOT);
-    lv_obj_align(subtitle, LV_ALIGN_TOP_LEFT, 72, 34);
-
-    state = ui_label(card, available ? "Installed" : "Missing",
-                     &lv_font_montserrat_16, available ? 0x25C281 : 0xEF4D5A);
-    lv_obj_align(state, LV_ALIGN_TOP_LEFT, 72, 72);
-
-    btn = ui_command_button(card, 370, 28, 118,
-                            demo->long_running ? "Start" : "Run",
-                            demo->color);
-    lv_obj_add_event_cb(btn, ai_demo_start_event_cb, LV_EVENT_CLICKED,
-                        (void *)(intptr_t)index);
-    ai_demo_buttons[index] = btn;
-
-    return card;
+    vision_segments[0] = vision_segment(parent, base_x + 24, 0, 140, 22);
+    vision_segments[1] = vision_segment(parent, base_x + 164, 18, 22, 92);
+    vision_segments[2] = vision_segment(parent, base_x + 164, 122, 22, 92);
+    vision_segments[3] = vision_segment(parent, base_x + 24, 210, 140, 22);
+    vision_segments[4] = vision_segment(parent, base_x, 122, 22, 92);
+    vision_segments[5] = vision_segment(parent, base_x, 18, 22, 92);
+    vision_segments[6] = vision_segment(parent, base_x + 24, 105, 140, 22);
+    vision_digit_placeholder = ui_label(parent, "--", &lv_font_montserrat_48,
+                                        0x344454);
+    lv_obj_center(vision_digit_placeholder);
 }
 
 void ui_ai_demo_cleanup(void)
 {
-    pthread_mutex_lock(&ai_demo_lock);
-    if(ai_demo_pid > 0 && ai_demo_active_index >= 0 &&
-       ai_demos[ai_demo_active_index].long_running && !ai_demo_stop_requested) {
-        ai_demo_stop_requested = 1;
-        ai_demo_stop_request_us = ui_monotonic_us();
-        snprintf(ai_demo_status_text, sizeof(ai_demo_status_text), "%s",
-                 "Stopping");
-        kill(-ai_demo_pid, SIGTERM);
-        ai_demo_append_log("Sent SIGTERM on page cleanup");
+    vision_page_active = 0;
+    if(vision_pid > 0 && !vision_stop_started_us) {
+        kill(-vision_pid, SIGTERM);
+        vision_stop_started_us = ui_monotonic_us();
     }
-    pthread_mutex_unlock(&ai_demo_lock);
-
-    ai_demo_status_label = NULL;
-    ai_demo_active_label = NULL;
-    ai_demo_result_label = NULL;
-    ai_demo_log_label = NULL;
-    ai_demo_preview_image = NULL;
-    ai_demo_preview_placeholder = NULL;
-    ai_demo_stop_btn = NULL;
-    memset(ai_demo_buttons, 0, sizeof(ai_demo_buttons));
-
-    if(ai_demo_timer && ai_demo_pid <= 0) {
-        lv_timer_delete(ai_demo_timer);
-        ai_demo_timer = NULL;
+    vision_status_label = NULL;
+    vision_gesture_label = NULL;
+    vision_detail_label = NULL;
+    vision_fps_label = NULL;
+    vision_preview = NULL;
+    vision_placeholder = NULL;
+    vision_digit_placeholder = NULL;
+    memset(vision_segments, 0, sizeof(vision_segments));
+    if(vision_timer && vision_pid <= 0) {
+        lv_timer_delete(vision_timer);
+        vision_timer = NULL;
     }
 }
 
 void ui_ai_demo_create(lv_obj_t *scr)
 {
+    int landscape = ui_is_landscape();
+    int margin = landscape ? 44 : 24;
+    int body_w = ui_screen_width();
+    int panel_h = ui_body_height(144) - 40;
+    int left_w = landscape ? 340 : body_w - 48;
+    int preview_x = landscape ? margin + left_w + 24 : margin;
+    int preview_y = landscape ? 20 : 498;
+    int preview_panel_w = landscape ? body_w - preview_x - margin : body_w - 48;
+    int preview_panel_h;
     lv_obj_t *body;
     lv_obj_t *panel;
-    lv_obj_t *title;
-    lv_obj_t *btn;
+    lv_obj_t *digit_area;
+    lv_obj_t *label;
 
-    ui_create_header(scr, "AI Demo");
+    if(panel_h > 536) panel_h = 536;
+    if(panel_h < 440) panel_h = 440;
+    preview_panel_h = landscape ? panel_h : 382;
+    vision_page_active = 1;
 
+    ui_create_header(scr, "Number Gesture");
     body = ui_page_body(scr, 144);
-    lv_obj_set_style_bg_color(body, lv_color_hex(0x101418), 0);
+    lv_obj_set_style_bg_color(body, lv_color_hex(0x0B1016), 0);
     lv_obj_set_style_radius(body, 0, 0);
     lv_obj_set_style_border_width(body, 0, 0);
     lv_obj_set_style_pad_all(body, 0, 0);
-    lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(body, LV_DIR_VER);
+    if(landscape) lv_obj_clear_flag(body, LV_OBJ_FLAG_SCROLLABLE);
 
-    panel = ui_panel(body, 24, 24, 520, 150);
-    lv_obj_set_style_bg_color(panel, lv_color_hex(0x141F2E), 0);
-    title = ui_label(panel, "K230 AI Hub", &lv_font_montserrat_24, 0xF2F5F8);
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
-    ai_demo_status_label = ui_label(panel, "Ready", &lv_font_montserrat_20, 0x9AA4AF);
-    lv_obj_align(ai_demo_status_label, LV_ALIGN_TOP_LEFT, 0, 42);
-    ai_demo_active_label = ui_label(panel, "Idle", &lv_font_montserrat_16, 0x9AA4AF);
-    lv_obj_set_width(ai_demo_active_label, ui_inner_width());
-    lv_label_set_long_mode(ai_demo_active_label, LV_LABEL_LONG_DOT);
-    lv_obj_align(ai_demo_active_label, LV_ALIGN_TOP_LEFT, 0, 76);
-    ai_demo_result_label = ui_label(panel, "No result yet", &lv_font_montserrat_16,
-                                    0x25C281);
-    lv_obj_set_width(ai_demo_result_label, ui_inner_width());
-    lv_label_set_long_mode(ai_demo_result_label, LV_LABEL_LONG_DOT);
-    lv_obj_align(ai_demo_result_label, LV_ALIGN_TOP_LEFT, 0, 108);
+    panel = ui_panel(body, margin, 20, left_w, landscape ? panel_h : 454);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(0x121923), 0);
+    label = ui_label(panel, "Recognized number", &lv_font_montserrat_20, 0x9AA4AF);
+    lv_obj_set_width(label, left_w - 36);
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(label, LV_ALIGN_TOP_LEFT, 0, 0);
+    vision_gesture_label = ui_label(panel, vision_gesture,
+                                    &lv_font_montserrat_24, 0xF2F5F8);
+    lv_obj_set_width(vision_gesture_label, left_w - 36);
+    lv_obj_set_style_text_align(vision_gesture_label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(vision_gesture_label, LV_ALIGN_TOP_LEFT, 0, 32);
 
-    ai_demo_card(body, 198, 0);
-    ai_demo_card(body, 350, 1);
-    ai_demo_card(body, 502, 2);
+    digit_area = lv_obj_create(panel);
+    lv_obj_set_pos(digit_area, 0, 72);
+    lv_obj_set_size(digit_area, left_w - 36, 234);
+    lv_obj_set_style_bg_opa(digit_area, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(digit_area, 0, 0);
+    lv_obj_set_style_pad_all(digit_area, 0, 0);
+    lv_obj_clear_flag(digit_area, LV_OBJ_FLAG_SCROLLABLE);
+    vision_create_digit(digit_area, left_w - 36);
 
-    btn = ui_command_button(body, 24, 662, 248, "Stop", 0xEF4D5A);
-    lv_obj_add_event_cb(btn, ai_demo_stop_event_cb, LV_EVENT_CLICKED, NULL);
-    ai_demo_stop_btn = btn;
-    btn = ui_command_button(body, 296, 662, 248, "Refresh log", 0x3DA5FF);
-    lv_obj_add_event_cb(btn, ai_demo_refresh_log_event_cb, LV_EVENT_CLICKED, NULL);
+    vision_status_label = ui_label(panel, vision_status,
+                                   &lv_font_montserrat_16, 0x25C281);
+    lv_obj_set_width(vision_status_label, left_w - 36);
+    lv_obj_set_style_text_align(vision_status_label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(vision_status_label, LV_ALIGN_TOP_LEFT, 0, 322);
+    vision_detail_label = ui_label(panel, vision_detail,
+                                   &lv_font_montserrat_14, 0x9AA4AF);
+    lv_obj_set_width(vision_detail_label, left_w - 36);
+    lv_obj_set_style_text_align(vision_detail_label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(vision_detail_label, LV_LABEL_LONG_WRAP);
+    lv_obj_align(vision_detail_label, LV_ALIGN_TOP_LEFT, 0, 352);
 
-    panel = ui_panel(body, 24, 746, 520, 318);
-    lv_obj_set_style_bg_color(panel, lv_color_hex(0x0B1016), 0);
-    title = ui_label(panel, "Result preview", &lv_font_montserrat_20, 0xF2F5F8);
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
-    ai_demo_preview_image = lv_image_create(panel);
-    lv_obj_set_size(ai_demo_preview_image, AI_DEMO_PREVIEW_W, AI_DEMO_PREVIEW_H);
-    lv_obj_align(ai_demo_preview_image, LV_ALIGN_TOP_LEFT, 0, 38);
-    lv_obj_add_flag(ai_demo_preview_image, LV_OBJ_FLAG_HIDDEN);
+    panel = ui_panel(body, preview_x, preview_y, preview_panel_w, preview_panel_h);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(0x121923), 0);
+    label = ui_label(panel, "Live recognition", &lv_font_montserrat_20, 0xF2F5F8);
+    lv_obj_align(label, LV_ALIGN_TOP_LEFT, 0, 0);
+    vision_fps_label = ui_label(panel, vision_fps, &lv_font_montserrat_14, 0x63C7FF);
+    lv_obj_align(vision_fps_label, LV_ALIGN_TOP_RIGHT, 0, 4);
 
-    ai_demo_preview_placeholder = ui_panel(panel, 0, 38, AI_DEMO_PREVIEW_W,
-                                           AI_DEMO_PREVIEW_H);
-    lv_obj_set_style_bg_color(ai_demo_preview_placeholder,
-                              lv_color_hex(0x101820), 0);
-    lv_obj_set_style_border_width(ai_demo_preview_placeholder, 0, 0);
-    lv_obj_t *preview_hint = ui_label(ai_demo_preview_placeholder,
-                                      "Run Face image to preview result",
-                                      &lv_font_montserrat_18, 0x9AA4AF);
-    lv_obj_center(preview_hint);
+    vision_preview_w = preview_panel_w - 36;
+    vision_preview_h = preview_panel_h - 72;
+    vision_preview = lv_image_create(panel);
+    lv_obj_set_size(vision_preview, vision_preview_w, vision_preview_h);
+    lv_obj_align(vision_preview, LV_ALIGN_TOP_LEFT, 0, 38);
+    lv_obj_add_flag(vision_preview, LV_OBJ_FLAG_HIDDEN);
 
-    panel = ui_panel(body, 24, 1090, 520, 306);
-    lv_obj_set_style_bg_color(panel, lv_color_hex(0x0B1016), 0);
-    title = ui_label(panel, "Log", &lv_font_montserrat_20, 0xF2F5F8);
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
-    ai_demo_log_label = ui_label(panel, "No log yet", &lv_font_montserrat_14,
-                                 0x9AA4AF);
-    lv_obj_set_width(ai_demo_log_label, ui_inner_width());
-    lv_label_set_long_mode(ai_demo_log_label, LV_LABEL_LONG_WRAP);
-    lv_obj_align(ai_demo_log_label, LV_ALIGN_TOP_LEFT, 0, 38);
+    vision_placeholder = ui_panel(panel, 0, 38, vision_preview_w, vision_preview_h);
+    lv_obj_set_style_bg_color(vision_placeholder, lv_color_hex(0x0E151D), 0);
+    lv_obj_set_style_border_width(vision_placeholder, 1, 0);
+    lv_obj_set_style_border_color(vision_placeholder, lv_color_hex(0x273442), 0);
+    label = ui_label(vision_placeholder, "Starting live camera...",
+                     &lv_font_montserrat_18, 0x788694);
+    lv_obj_center(label);
 
-    if(!ai_demo_timer) {
-        ai_demo_timer = lv_timer_create(ai_demo_timer_cb, 600, NULL);
-    }
-    ai_demo_update_ui();
+    if(!vision_timer) vision_timer = lv_timer_create(vision_timer_cb, 200, NULL);
+    vision_start();
+    vision_update_ui(0);
 }
