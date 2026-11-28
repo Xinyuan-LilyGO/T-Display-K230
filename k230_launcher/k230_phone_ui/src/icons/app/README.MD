@@ -2,7 +2,7 @@
 
 Generated launcher icons for the K230 phone UI.
 
-Base glyphs: Material Design Icons by Pictogrammers, Apache-2.0.
+Base glyphs: [Material Design Icons by Pictogrammers](https://github.com/Templarian/MaterialDesign-SVG), Apache-2.0.
 The generated app-icon SVG files use a simple rounded background plus the MDI glyph path.
 The matching PNG files are pre-rendered 96x96 fallback assets. The launcher normally uses
 embedded RGB565A8 `lv_image_dsc_t` data generated from these PNG files at the UI's common
@@ -33,6 +33,8 @@ embedded RGB565A8 `lv_image_dsc_t` data generated from these PNG files at the UI
 | `nes.svg` | `nes.png` | `nintendo-game-boy` | `#F97316` |
 | `gameboy.svg` | `gameboy.png` | `nintendo-game-boy` | `#8CBF3F` |
 | `ai.svg` | `ai.png` | `brain` | `#FF6B6B` |
+| `number_gesture.svg` | `number_gesture.png` | `hand-back-right` | `#FF6B6B` |
+| `rps.svg` | `rps.png` | `hand-peace` | `#EF4D5A` |
 | `rtsp.svg` | `rtsp.png` | `cctv` | `#22C55E` |
 | `wifi.svg` | `wifi.png` | `wifi` | `#25C281` |
 | `wifi_test.svg` | `wifi_test.png` | `speedometer` | `#10B981` |

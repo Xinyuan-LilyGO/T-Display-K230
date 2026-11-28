@@ -304,5 +304,17 @@
     "mdi": "file-document-outline",
     "color": "#CBD5E1",
     "runtime": "logs.png"
+  },
+  {
+    "file": "number_gesture.svg",
+    "mdi": "hand-back-right",
+    "color": "#FF6B6B",
+    "runtime": "number_gesture.png"
+  },
+  {
+    "file": "rps.svg",
+    "mdi": "hand-peace",
+    "color": "#EF4D5A",
+    "runtime": "rps.png"
   }
 ]

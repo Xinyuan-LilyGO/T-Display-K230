@@ -101,7 +101,9 @@ static const char *ui_icon_name_for_page(page_id_t page)
     case PAGE_FILES:
         return "mtp";
     case PAGE_AI:
-        return "ai";
+        return "number_gesture";
+    case PAGE_AI_RPS:
+        return "rps";
     case PAGE_XIAOZHI:
     case PAGE_PICOCLAW:
         return "ai";
@@ -227,7 +229,9 @@ const char *ui_icon_path_for_page(page_id_t page)
     case PAGE_FILES:
         return UI_ICON_FILE("mtp");
     case PAGE_AI:
-        return UI_ICON_FILE("ai");
+        return UI_ICON_FILE("number_gesture");
+    case PAGE_AI_RPS:
+        return UI_ICON_FILE("rps");
     case PAGE_XIAOZHI:
     case PAGE_PICOCLAW:
         return UI_ICON_FILE("ai");
