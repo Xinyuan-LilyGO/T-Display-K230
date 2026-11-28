@@ -101,6 +101,7 @@ typedef enum {
     PAGE_USB_MODEM,
     PAGE_FILES,
     PAGE_AI,
+    PAGE_AI_RPS,
     PAGE_XIAOZHI,
     PAGE_PICOCLAW,
     PAGE_RTSP,

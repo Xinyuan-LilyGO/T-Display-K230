@@ -88,10 +88,12 @@ set(HAND_GESTURE_SRC_DIR "")
 set(HAND_GESTURE_COMMON_DIR "")
 set(HAND_GESTURE_SRC_CANDIDATES
     ${CMAKE_CURRENT_SOURCE_DIR}/../../ai_demo/sq_handkp_class
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../buildroot-2025.02.1/package/ai_demo/sq_handkp_class
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../k230_linux_sdk/buildroot-overlay/package/ai_demo/sq_handkp_class
 )
 set(HAND_GESTURE_COMMON_CANDIDATES
     ${CMAKE_CURRENT_SOURCE_DIR}/../../ai_demo/common
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../buildroot-2025.02.1/package/ai_demo/common
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../k230_linux_sdk/buildroot-overlay/package/ai_demo/common
 )
 foreach(hand_gesture_candidate ${HAND_GESTURE_SRC_CANDIDATES})
@@ -240,6 +242,7 @@ set(K230_PHONE_UI_SOURCES
     ui_cellular.c
     ui_usb_modem.c
     ui_ai_demo.c
+    ui_ai_apps.c
     ui_rtsp.c
     ui_video_player.c
     ui_audio.c

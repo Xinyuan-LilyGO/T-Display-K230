@@ -226,6 +226,7 @@
 #include "camera_face_detect.h"
 #endif
 #include "ui_ai_demo.h"
+#include "ui_ai_apps.h"
 #include "ui_audio.h"
 #include "ui_ble.h"
 #include "ui_cellular.h"
@@ -687,6 +688,7 @@ static const app_item_t app_items[] = {
     {"NES", "NES", 0xF97316, PAGE_NES},
     {"Game Boy", "GB", 0x8CBF3F, PAGE_GAMEBOY},
     {"Number Gesture", "123", 0xFF6B6B, PAGE_AI},
+    {"Rock Paper Scissors", "RPS", 0xEF4D5A, PAGE_AI_RPS},
     {"Xiaozhi", "AI", 0x60A5FA, PAGE_XIAOZHI},
     {"PicoClaw", "PC", 0x38BDF8, PAGE_PICOCLAW},
     {"RTSP", LV_SYMBOL_VIDEO, 0x22C55E, PAGE_RTSP},
@@ -877,6 +879,8 @@ static const char *page_name(page_id_t page)
         return "MTP";
     case PAGE_AI:
         return "Number Gesture";
+    case PAGE_AI_RPS:
+        return "Rock Paper Scissors";
     case PAGE_XIAOZHI:
         return "Xiaozhi";
     case PAGE_PICOCLAW:
@@ -13050,6 +13054,7 @@ static void cleanup_page_state(void)
     ui_usb_storage_cleanup();
     ui_time_settings_cleanup();
     ui_ai_demo_cleanup();
+    ui_ai_apps_cleanup();
     ui_xiaozhi_cleanup();
     ui_picoclaw_cleanup();
     ui_rtsp_cleanup();
@@ -14447,6 +14452,9 @@ static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
         break;
     case PAGE_AI:
         ui_ai_demo_create(scr);
+        break;
+    case PAGE_AI_RPS:
+        ui_ai_rps_create(scr);
         break;
     case PAGE_XIAOZHI:
         ui_xiaozhi_create(scr);
