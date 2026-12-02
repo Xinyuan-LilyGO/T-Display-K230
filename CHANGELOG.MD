@@ -2,6 +2,27 @@
 
 [English](./CHANGELOG.MD) | [中文](./CHANGELOG_CN.MD)
 
+## v0.4.0 - 2026-12-02
+
+- Added Game Boy, LR2021 ADS-B radar, RF Explorer waterfall scanning, and
+  camera-based number and rock-paper-scissors gesture applications.
+- Updated the K230 Linux SDK submodule from the previous `dev` baseline
+  `fc6cc2151d54cb307be47f81815023f7ffb0eae6` to upstream `dev`
+  commit `330d92a7dce921660308b694efdb7ee1b8d5a1e1`, with T-Display overlay
+  adaptations for the merged board device-tree layout.
+- Added VFP-timed DRM vblank and computed DSI timing compatibility changes for
+  the RM69A10 display, including deferred VO/OSD latching and the board
+  address-select compatibility path. The LVGL Buildroot integration now
+  handles the SDK's include and preprocessor layout, and the BSP build entry
+  supports the `k230-build` wrapper.
+- Fixed RF Explorer page cleanup by cancelling and joining its scan worker
+  before shared Radio cleanup, preventing a use-after-free crash during rapid
+  page transitions.
+- The RF Explorer page lifecycle regression completed 10 rounds of 43-app
+  entry/exit testing without a new SIGSEGV. The same run still reported three
+  DRM `vblank wait timed out` warnings; display stress and independent cellular
+  workflows require separate follow-up validation.
+
 ## v0.3.2 - 2026-11-25
 
 - Added nRF9151 application firmware version reporting and improved live GNSS

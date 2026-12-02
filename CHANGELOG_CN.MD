@@ -2,6 +2,22 @@
 
 [English](./CHANGELOG.MD) | [中文](./CHANGELOG_CN.MD)
 
+## v0.4.0 - 2026-12-02
+
+- 新增 Game Boy、LR2021 ADS-B 雷达、RF Explorer 频谱瀑布扫描，以及基于相机的数字手势和
+  石头剪刀布应用。
+- 将 K230 Linux SDK 子仓库从旧 `dev` 基线
+  `fc6cc2151d54cb307be47f81815023f7ffb0eae6` 更新至上游 `dev` 提交
+  `330d92a7dce921660308b694efdb7ee1b8d5a1e1`，并适配合并后的 T-Display 板级设备树布局。
+- 为 RM69A10 显示屏加入基于 VFP 的 DRM vblank 与计算式 DSI 时序兼容修复，包含延迟 VO/OSD
+  锁存和板级地址选择兼容路径。LVGL Buildroot 集成现在适配 SDK 的头文件和预处理器布局，
+  BSP 构建入口支持 `k230-build` 封装命令。
+- 修复 RF Explorer 页面清理顺序：在共享 Radio 清理前取消并等待扫描线程，避免快速切换页面时
+  访问已释放资源而崩溃。
+- RF Explorer 页面生命周期回归完成 10 轮、每轮 43 个应用的进入/退出测试，未出现新增
+  SIGSEGV。同一轮测试仍记录 3 次 DRM `vblank wait timed out` 警告；显示压力和独立蜂窝流程
+  仍需后续单独验证。
+
 ## v0.3.2 - 2026-11-25
 
 - 在蜂窝信息页面新增 nRF9151 应用固件版本，并完善 GNSS 实时卫星状态刷新。
