@@ -36,7 +36,11 @@ overlay/buildroot-overlay/linux/0038-reserve-rm69a10-uboot-logo-fb.patch
 overlay/buildroot-overlay/linux/0039-drm-canaan-use-dma-gem-mmap-for-dumb-buffers.patch
 overlay/buildroot-overlay/linux/0041-drm-canaan-log-rm69a10-dsi-clock-phy.patch
 overlay/buildroot-overlay/linux/0042-drm-canaan-rm69a10-use-auto-phy-high-refresh.patch
+overlay/buildroot-overlay/linux/0043-drm-canaan-VFP-timed-vblank-and-computed-DSI-timings.patch
 overlay/buildroot-overlay/linux/0043-drm-canaan-defer-vo-config-load-to-vblank.patch
+overlay/buildroot-overlay/linux/0044-drm-canaan-rm69a10-osd-address-select-compat.patch
+overlay/buildroot-overlay/linux/0045-drm-canaan-defer-vo-load-after-vfp-commit.patch
+overlay/buildroot-overlay/linux/0046-drm-canaan-apply-pending-osd-at-vfp.patch
 overlay/buildroot-overlay/linux/0049-drm-panel-canaan-universal-add-rm69a10-dsi-backlight.patch
 overlay/buildroot-overlay/linux/0051-drm-canaan-preserve-rm69a10-boot-splash-handoff.patch
 overlay/buildroot-overlay/linux/0054-riscv-dts-rm69a10-enable-lora-spidev.patch
@@ -53,7 +57,6 @@ overlay/buildroot-overlay/linux/0064-input-k230-pmu-pwrkey.patch
 overlay/buildroot-overlay/linux/0065-riscv-dts-rm69a10-add-dw9714-vcm.patch
 overlay/buildroot-overlay/linux/0066-riscv-dts-rm69a10-link-gc2093-dw9714-lens.patch
 overlay/buildroot-overlay/linux/0067-media-i2c-dw9714-add-focus-position-sysfs.patch
-overlay/buildroot-overlay/linux/0068-drm-canaan-derive-dsi-hsfreqrange-from-lane-rate.patch
 overlay/buildroot-overlay/linux/Config.ext.in
 overlay/buildroot-overlay/linux/linux.fragment
 overlay/buildroot-overlay/linux/rejected/0044-drm-canaan-use-wc-allocation-for-dumb-buffers.rejected

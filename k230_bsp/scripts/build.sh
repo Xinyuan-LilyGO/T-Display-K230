@@ -14,8 +14,18 @@ if ! git -C "${SDK_DIR}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     exit 1
 fi
 
+if command -v k230-build >/dev/null 2>&1; then
+    MAKE_CMD=(k230-build make)
+elif command -v make >/dev/null 2>&1; then
+    MAKE_CMD=(make)
+else
+    echo "Neither k230-build nor make is available. Load /mnt/code-server/env.sh first." >&2
+    exit 127
+fi
+
 echo "Build SDK: ${SDK_DIR}"
 echo "Defconfig: ${CONF}"
+echo "Make runner: ${MAKE_CMD[*]}"
 
-make -C "${SDK_DIR}" CONF="${CONF}" "${CONF}"
-make -C "${SDK_DIR}" CONF="${CONF}" all
+"${MAKE_CMD[@]}" -C "${SDK_DIR}" CONF="${CONF}" "${CONF}"
+"${MAKE_CMD[@]}" -C "${SDK_DIR}" CONF="${CONF}" all

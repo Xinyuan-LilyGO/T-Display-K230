@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local>
+Date: Tue, 1 Dec 2026 05:00:00 +0000
+Subject: [PATCH] drm/canaan: queue VO load with deferred OSD base update
+
+The VFP adaptation keeps OSD base writes queued while a DRM vblank is
+subscribed, and the IRQ0 handler applies that queue before triggering
+VO_REG_LOAD_CTL.  Its atomic flush path still wrote VO_REG_LOAD_CTL
+immediately without setting pending_config_flush, so the queued OSD address
+could be published in a different frame from the register load.  That leaves
+page flips vulnerable to a mid-scan or stale-base transition even when the
+vblank timer itself fires at the VFP.
+
+Restore the required transaction boundary: with vblank enabled, only IRQ0
+applies the pending base and writes VO_REG_LOAD_CTL; with no subscriber, keep
+the existing immediate path.  This patch does not change the VFP timer, IRQ
+selection, ADDR_SEL mode, or DSI timing and can be reverted independently.
+
+Signed-off-by: Codex <codex@local>
+---
+ drivers/gpu/drm/canaan/canaan_vo.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/canaan/canaan_vo.c b/drivers/gpu/drm/canaan/canaan_vo.c
+--- a/drivers/gpu/drm/canaan/canaan_vo.c
++++ b/drivers/gpu/drm/canaan/canaan_vo.c
+@@ -905,2 +905,5 @@
+-	writel(0x11, vo->reg_base + VO_REG_LOAD_CTL);
++	if (atomic_read(&vo->vsync_enabled))
++		atomic_set(&vo->pending_config_flush, 1);
++	else
++		canaan_vo_write(vo, VO_REG_LOAD_CTL, 0x11);
+ }

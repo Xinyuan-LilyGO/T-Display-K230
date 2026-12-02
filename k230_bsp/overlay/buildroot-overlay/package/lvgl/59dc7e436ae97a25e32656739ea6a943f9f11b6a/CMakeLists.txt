@@ -83,9 +83,11 @@ if (CONFIG_LV_USE_LINUX_DRM)
     message("Including DRM support")
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(LIBDRM REQUIRED libdrm)
+    pkg_get_variable(LIBDRM_INCLUDE_ROOT libdrm includedir)
 
     list(APPEND PKG_CONFIG_LIB ${LIBDRM_LIBRARIES})
     list(APPEND PKG_CONFIG_INC ${LIBDRM_INCLUDE_DIRS})
+    list(APPEND PKG_CONFIG_INC "${LIBDRM_INCLUDE_ROOT}" "${LIBDRM_INCLUDE_ROOT}/libdrm")
     list(APPEND LV_LINUX_BACKEND_SRC src/lib/display_backends/drm.c)
 
 endif()
@@ -367,10 +369,28 @@ file(GLOB LV_LINUX_SRC src/lib/*.c)
 set(LV_LINUX_INC src/lib)
 
 target_include_directories(lvgl PUBLIC ${PKG_CONFIG_INC})
+# Buildroot's freetype pkg-config metadata may omit the freetype2 include
+# directory from transitive target flags; expose it for LVGL's font renderer.
+target_include_directories(lvgl PUBLIC
+    "${CMAKE_C_COMPILER_SYSROOT}/include/freetype2")
 
 # Library type is determined by BUILD_SHARED_LIBS (shared if ON, static if OFF)
 add_library(lvgl_linux ${LV_LINUX_SRC} ${LV_LINUX_BACKEND_SRC})
+# The generated LVGL config enables the Linux DRM/evdev backends, while older
+# CMake config variables may not populate LV_LINUX_BACKEND_SRC. Include the
+# backends explicitly for the K230 target.
+target_sources(lvgl_linux PRIVATE
+    src/lib/display_backends/drm.c
+    src/lib/indev_backends/evdev.c)
 target_include_directories(lvgl_linux PUBLIC ${PKG_CONFIG_INC})
+# libdrm exposes xf86drmMode.h which includes drm.h from the libdrm
+# subdirectory; keep both sysroot include roots visible to the DRM backend.
+if(CONFIG_LV_USE_LINUX_DRM)
+    target_include_directories(lvgl_linux PUBLIC
+        ${PKG_CONFIG_INC}
+        "${CMAKE_C_COMPILER_SYSROOT}/include"
+        "${CMAKE_C_COMPILER_SYSROOT}/include/libdrm")
+endif()
 
 # If LVGL is configured to use LV_CONF_PATH or Kconfig
 # Set the exactly the same definitions on the lvgl_linux target
@@ -378,9 +398,18 @@ set_target_properties(lvgl_linux PROPERTIES COMPILE_DEFINITIONS "${LVGL_COMPILER
 target_include_directories(lvgl_linux PUBLIC
     ${LV_LINUX_INC} ${CMAKE_CURRENT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/src/lib ${LVGL_CONF_INC_DIR})
+# Buildroot's libdrm pkg-config metadata is consumed by the link step, but
+# xf86drmMode.h includes drm.h by basename. Always expose the compiler sysroot
+# libdrm include roots to the Linux backend.
+target_include_directories(lvgl_linux PUBLIC
+    "${CMAKE_C_COMPILER_SYSROOT}/include"
+    "${CMAKE_C_COMPILER_SYSROOT}/include/libdrm")
 
 # Link LVGL with external dependencies - Modern CMake/CMP0079 allows this
 target_link_libraries(lvgl PUBLIC ${PKG_CONFIG_LIB} m pthread)
+# Keep required backend libraries on the LVGL link interface even when
+# pkg-config's imported variables are unavailable under the Buildroot sysroot.
+target_link_libraries(lvgl PUBLIC drm freetype avformat avcodec avutil swscale)
 
 add_executable(lvglsim src/main.c)
 

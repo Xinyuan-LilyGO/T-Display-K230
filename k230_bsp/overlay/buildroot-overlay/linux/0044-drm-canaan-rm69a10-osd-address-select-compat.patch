@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local>
+Date: Tue, 1 Dec 2026 03:05:00 +0000
+Subject: [PATCH] drm/canaan: restore RM69A10 OSD address-select compatibility
+
+The SDK dev VFP path uses auto address mode (ADDR_SEL=0x00) for every
+layer.  RM69A10 pressure evidence from the previous SDK is better with the
+OSD address-select value used by the T-Display boot logo path, 0x1100.
+Keep the VFP base-latching and deferred VO load ordering intact: both OSD
+address slots still receive the same base address, so this board-specific
+mode does not reintroduce a buffer switch or change the vblank contract.
+
+This is intentionally a small post-VFP compatibility patch.  Reverting this
+file restores the upstream 0x00 mode without changing the VFP/DSI changes.
+
+Signed-off-by: Codex <codex@local>
+---
+ drivers/gpu/drm/canaan/canaan_vo.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/gpu/drm/canaan/canaan_vo.c b/drivers/gpu/drm/canaan/canaan_vo.c
+--- a/drivers/gpu/drm/canaan/canaan_vo.c
++++ b/drivers/gpu/drm/canaan/canaan_vo.c
+@@ -367,8 +367,8 @@
+ 
+ 	writel(rb_swap, vo->reg_base + plane_offset + VO_OSD0_7_DMA_CTRL_REG_OFFSET);
+ 
+-	/* Auto address mode (0x00): both base slots set equal -> single buffer. */
+-	writel(0x00, vo->reg_base + plane_offset +
++	/* RM69A10 compatibility mode; both base slots remain equal. */
++	writel(0x1100, vo->reg_base + plane_offset +
+ 			      VO_OSD0_7_ADDR_SEL_MODE_REG_OFFSET);
+ 
+ 	disp_en = readl(vo->reg_base + VO_DISP_ENABLE);
+@@ -1042,7 +1042,7 @@
+ 	atomic_set(&vo->pending_config_flush, 0);
+ 	spin_lock_init(&vo->pending_osd_lock);
+-	dev_info(vo->dev, "defer VO config load to vblank IRQ, OSD addr_sel=0x00\n");
++	dev_info(vo->dev, "defer VO config load to vblank IRQ, OSD addr_sel=0x1100\n");
+ 
+ 	hrtimer_init(&vo->vfp_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+ 	vo->vfp_timer.function = canaan_vo_vfp_timer_cb;

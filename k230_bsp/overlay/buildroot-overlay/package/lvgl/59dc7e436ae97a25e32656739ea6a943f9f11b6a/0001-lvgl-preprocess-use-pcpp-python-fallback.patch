@@ -1,11 +1,23 @@
 --- a/lvgl/scripts/preprocess_lv_conf_internal.py
 +++ b/lvgl/scripts/preprocess_lv_conf_internal.py
-@@ -124,7 +124,7 @@ def main():
+@@ -45,7 +45,10 @@
+ def preprocess_file(pcpp_exe, input_file, tmp_file, output_file, include_dirs, defs):
+ 
+     try:
+-        pcpp_command = [pcpp_exe, "-o", tmp_file, "--passthru-defines", "--line-directive=",  input_file]
++        if os.path.basename(pcpp_exe) == "cpp":
++            pcpp_command = [pcpp_exe, "-E", "-P", "-o", tmp_file, input_file]
++        else:
++            pcpp_command = [pcpp_exe, "-o", tmp_file, "--passthru-defines", "--line-directive=", input_file]
+ 
+         for include_path in include_dirs:
+             pcpp_command.append(f"-I{include_path}")
+@@ -159,7 +162,7 @@
      # Check if PCPP is already present on the system
      # if it's not - create a python venv inside the workfolder directory
      # and install it there
 -    pcpp_path = shutil.which("pcpp")
-+    pcpp_path = shutil.which("pcpp") or shutil.which("pcpp-python")
++    pcpp_path = shutil.which("pcpp") or shutil.which("cpp")
  
      if pcpp_path:
          pcpp_exe = pcpp_path

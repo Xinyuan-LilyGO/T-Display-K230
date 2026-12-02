@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local>
+Date: Tue, 1 Dec 2026 09:00:00 +0000
+Subject: [PATCH] drm/canaan: apply deferred OSD latch in VFP window
+
+The VFP/VO path reports the page flip after the active scan, but 0045 still
+applies the four OSD base registers from the IRQ0 frame-start handler.  Those
+writes can straddle the hardware's first active lines, so a page flip can
+still expose a mixed OSD address during a fast LVGL update.  Keep the pending
+transaction armed by atomic flush, but apply the addresses and VO_REG_LOAD_CTL
+in the VFP hrtimer callback, after the old framebuffer has finished scanning
+and before the next frame starts.
+
+This patch changes only the pending OSD latch point.  It keeps the VFP timing,
+IRQ0 selection, ADDR_SEL values, LVGL staging buffers, and the 0045 atomic
+flush contract unchanged, and can be reverted independently.
+
+Signed-off-by: Codex <codex@local>
+---
+ drivers/gpu/drm/canaan/canaan_vo.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/gpu/drm/canaan/canaan_vo.c b/drivers/gpu/drm/canaan/canaan_vo.c
+--- a/drivers/gpu/drm/canaan/canaan_vo.c
++++ b/drivers/gpu/drm/canaan/canaan_vo.c
+@@ -583,2 +583,7 @@
+-	if (canaan_crtc && atomic_read(&vo->vsync_enabled))
+-		drm_crtc_handle_vblank(&canaan_crtc->base);
++	if (atomic_xchg(&vo->pending_config_flush, 0)) {
++		canaan_vo_apply_pending_osd_addr(vo);
++		canaan_vo_write(vo, VO_REG_LOAD_CTL, 0x11);
++	}
++
++	if (canaan_crtc && atomic_read(&vo->vsync_enabled))
++		drm_crtc_handle_vblank(&canaan_crtc->base);
+@@ -605,5 +610,0 @@
+-		if (atomic_xchg(&vo->pending_config_flush, 0)) {
+-			canaan_vo_apply_pending_osd_addr(vo);
+-			canaan_vo_write(vo, VO_REG_LOAD_CTL, 0x11);
+-		}
+-
