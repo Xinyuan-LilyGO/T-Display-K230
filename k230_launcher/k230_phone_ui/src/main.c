@@ -13035,11 +13035,15 @@ static void cleanup_page_state(void)
 {
     camera_stop_preview();
     ui_audio_cleanup();
+    /* RF Explorer owns the shared LoRa HAL from a cancellable worker.  Stop
+     * it before the other radio pages run their unconditional HAL cleanup;
+     * otherwise lorawan/flrc cleanup can free the Module while the scanner is
+     * still issuing SPI transfers during a page switch. */
+    ui_rf_explorer_cleanup();
     ui_lorawan_cleanup();
     ui_adsb_cleanup();
     ui_halow_cleanup();
     ui_lora_flrc_cleanup();
-    ui_rf_explorer_cleanup();
     ui_lora_cleanup();
     ui_meshtastic_cleanup();
     ui_qr_scanner_cleanup();
