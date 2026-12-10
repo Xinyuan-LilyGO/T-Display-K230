@@ -49,21 +49,22 @@ K230 主板引出的 40Pin 排针如下
 | BOOT0 按键 | `GPIO0` | 输入 | 按键输入 | 空闲高电平，按下低电平launcher 用于屏幕和背光开关逻辑 |
 | PMU INT0 / 电源键 | `GPIO64` | PMU 输入 | PMU input channel 0 | 不是普通 GPIO空闲低电平，按下高电平通过 PMU/input 电源键路径暴露 |
 | RM69A10 AMOLED | `GPIO22` | 输出 | 屏幕 reset | U-Boot 启动 logo 和 Linux 显示初始化都会使用 |
-| RM69A10 AMOLED | `GPIO25` | 输出 | 屏幕 enable | 启动 logo 和 launcher 背光/显示使能路径使用 |
 | RM69A10 AMOLED | MIPI DSI | 输出 | 显示数据 | 默认 launcher 显示输出已验证 LVGL 路径使用 RGB565 更稳定 |
 | GT9895 触摸 | `GPIO37` | I2C SDA | Touch SDA | 和可选 LT9611 HDMI 桥共用 I2C 引脚 |
 | GT9895 触摸 | `GPIO36` | I2C SCL | Touch SCL | 触摸控制器 I2C 地址是 `0x5D` |
 | GT9895 触摸 | `GPIO23` | 输入 | Touch IRQ | 硬件上和可选 LT9611 IRQ 共用 |
 | GT9895 触摸 | `GPIO24` | 输出 | Touch reset | 硬件上和可选 LT9611 reset 共用 |
-| LT9611 HDMI 桥 | `GPIO37` | I2C SDA | LT9611 SDA | 可选 HDMI 桥路径 |
-| LT9611 HDMI 桥 | `GPIO36` | I2C SCL | LT9611 SCL | 可选 HDMI 桥路径 |
-| LT9611 HDMI 桥 | `GPIO23` | 输入 | LT9611 IRQ | 和触摸 IRQ 共用 |
-| LT9611 HDMI 桥 | `GPIO24` | 输出 | LT9611 reset | 和触摸 reset 共用 |
-| GC2093 摄像头 | `GPIO49` | I2C SDA | Camera SDA | 摄像头 I2C 地址是 `0x37` |
-| GC2093 摄像头 | `GPIO48` | I2C SCL | Camera SCL | 配合 MIPI CSI 摄像头路径使用 |
-| GC2093 摄像头 | MIPI CSI | 输入 | 摄像头数据 | 用于相机预览、拍照、RTSP 和 AI 摄像头功能 |
-| DW9714 对焦模组 | `GPIO49` | I2C SDA | Focus SDA | 可选 VCM，对焦模组 I2C 地址是 `0x0C` |
-| DW9714 对焦模组 | `GPIO48` | I2C SCL | Focus SCL | 和摄像头共用 I2C 总线 |
+| LT9611 HDMI 桥 | `GPIO37` / I2C3 SDA | I2C SDA | LT9611 SDA | HDMI 桥 I2C 地址是 `0x3B` |
+| LT9611 HDMI 桥 | `GPIO36` / I2C3 SCL | I2C SCL | LT9611 SCL | HDMI 桥 |
+| LT9611 HDMI 桥 | `GPIO22` | 输入 | LT9611 IRQ | HDMI 桥中断 |
+| LT9611 HDMI 桥 | `GPIO24` | 输出 | LT9611 reset | HDMI 桥复位 |
+| GC2093 摄像头 | `IO8` / I2C4 SDA | I2C SDA | Camera SDA | 摄像头 I2C 地址是 `0x37` |
+| GC2093 摄像头 | `IO7` / I2C4 SCL | I2C SCL | Camera SCL | 摄像头控制总线 |
+| GC2093 摄像头 | `IO13` / MCLK1 | 输出 | Camera MCLK1 | CSI2 摄像头时钟 |
+| GC2093 摄像头 | `GPIO21` | 输出 | CSI2 sensor reset | 摄像头传感器复位 |
+| GC2093 摄像头 | MIPI CSI2 | 输入 | 摄像头数据 | 用于相机预览、拍照、RTSP 和 AI 摄像头功能 |
+| DW9714 对焦模组 | `IO8` / I2C4 SDA | I2C SDA | Focus SDA | 可选 VCM，对焦模组 I2C 地址是 `0x0C` |
+| DW9714 对焦模组 | `IO7` / I2C4 SCL | I2C SCL | Focus SCL | 对焦模组控制总线 |
 | SD 卡 | `GPIO54` | SDIO CMD | SD CMD | 启动/存储 SDMMC 路径 |
 | SD 卡 | `GPIO55` | SDIO CLK | SD CLK | 启动/存储 SDMMC 路径 |
 | SD 卡 | `GPIO56` | SDIO D0 | SD D0 | 启动/存储 SDMMC 路径 |
@@ -137,10 +138,11 @@ MAX98357A 外部 I2S 功放
 | --- | --- | --- |
 | `0x0C` | DW9714 对焦模组 | 可选摄像头模组 |
 | `0x37` | GC2093 摄像头 | K230 主板 |
+| `0x3B` | LT9611 HDMI 桥 | K230 主板 |
 | `0x5D` | GT9895 / Goodix 触摸控制器 | K230 主板 |
 | `0x6B` | BQ25896 充电器 | nRF9151 键盘底板 |
 | `0x38` | AHT20 温湿度传感器 | nRF52840 底板 |
-| `0x20`-`0x27` | XL9555 GPIO 扩展器 | nRF9151 键盘底板，地址取决于硬件版本/地址脚配置 |
+| `0x20` | XL9555 GPIO 扩展器 | nRF9151 键盘底板|
 | `0x34` | TCA8418 键盘控制器 | nRF9151 键盘底板 |
 | `0x55` | BQ27220 电池电量计 | nRF9151 键盘底板 |
 | `0x5A` | DRV2605 触觉反馈驱动 | 可选 nRF9151 键盘底板版本 |

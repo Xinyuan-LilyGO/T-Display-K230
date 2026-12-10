@@ -243,3 +243,11 @@ Launcher：
   麦克风时启用。
 - PicoClaw 需要网络连接和 OpenAI 兼容模型 API key。
 - 离线地图瓦片、NES、Game Boy、Game Boy Color ROM 和用户媒体文件需要用户自行复制到 SD 卡中
+
+## 原理图
+
+- [K230-A 主板](./schematic/mainboard/)
+- [K230-B nRF52840 v1.0](./schematic/nRF52840-V1.0/)
+- [K230-B nRF52840 v1.1](./schematic/nRF52840-V1.1/)
+- [K230-C nRF9151 v1.0](./schematic/nRF9151-Keyboard-V1.0/)
+- [K230-C nRF9151 v1.1](./schematic/nRF9151-Keyboard-V1.1/)

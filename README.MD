@@ -254,3 +254,11 @@ Generated image files under `k230_bsp/images/` are local build artifacts.
 - PicoClaw requires network access and an OpenAI-compatible model API key.
 - Offline map tiles, NES, Game Boy, and Game Boy Color ROMs, and user media files should be
   copied to the SD card by the user.
+
+## Schematic
+
+- [K230-A 主板](./schematic/mainboard/)
+- [K230-B nRF52840 v1.0](./schematic/nRF52840-V1.0/)
+- [K230-B nRF52840 v1.1](./schematic/nRF52840-V1.1/)
+- [K230-C nRF9151 v1.0](./schematic/nRF9151-Keyboard-V1.0/)
+- [K230-C nRF9151 v1.1](./schematic/nRF9151-Keyboard-V1.1/)

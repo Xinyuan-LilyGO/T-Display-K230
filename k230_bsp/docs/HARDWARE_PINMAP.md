@@ -49,28 +49,29 @@ The K230 main board exposes the following 40-pin header.
 | BOOT0 button | `GPIO0` | Input | Button input | Idle high, pressed low. The launcher uses it for screen/backlight toggle behavior. |
 | PMU INT0 / power key | `GPIO64` | PMU input | PMU input channel 0 | Not a normal GPIO line. Idle low, pressed high. Exposed through the PMU/input power-key path. |
 | RM69A10 AMOLED | `GPIO22` | Output | Reset | Used by U-Boot logo path and Linux display bring-up. |
-| RM69A10 AMOLED | `GPIO25` | Output | Panel enable | Used by the boot logo path and launcher backlight/display enable path. |
 | RM69A10 AMOLED | MIPI DSI | Output | Display data | Default launcher display output. The validated LVGL path uses RGB565 for stable refresh. |
-| GT9895 touch | `GPIO37` | I2C SDA | Touch SDA | Shared I2C pins with the optional LT9611 HDMI bridge path. |
+| GT9895 touch | `GPIO37` | I2C SDA | Touch SDA | Shares I2C pins with the optional LT9611 HDMI bridge. |
 | GT9895 touch | `GPIO36` | I2C SCL | Touch SCL | Touch controller I2C address is `0x5D`. |
 | GT9895 touch | `GPIO23` | Input | Touch IRQ | Hardware shares this line with the optional LT9611 IRQ. |
 | GT9895 touch | `GPIO24` | Output | Touch reset | Hardware shares this line with the optional LT9611 reset. |
-| LT9611 HDMI bridge | `GPIO37` | I2C SDA | LT9611 SDA | Optional HDMI bridge path. |
-| LT9611 HDMI bridge | `GPIO36` | I2C SCL | LT9611 SCL | Optional HDMI bridge path. |
-| LT9611 HDMI bridge | `GPIO23` | Input | LT9611 IRQ | Shared with touch IRQ. |
-| LT9611 HDMI bridge | `GPIO24` | Output | LT9611 reset | Shared with touch reset. |
-| GC2093 camera | `GPIO49` | I2C SDA | Camera SDA | Camera sensor I2C address is `0x37`. |
-| GC2093 camera | `GPIO48` | I2C SCL | Camera SCL | Used with the MIPI CSI camera path. |
-| GC2093 camera | MIPI CSI | Input | Camera data | Used by camera preview, capture, RTSP, and AI camera features. |
-| DW9714 focus actuator | `GPIO49` | I2C SDA | Focus SDA | Optional VCM on the camera I2C bus; 7-bit address is `0x0C`. |
-| DW9714 focus actuator | `GPIO48` | I2C SCL | Focus SCL | Optional VCM on the camera I2C bus. |
+| LT9611 HDMI bridge | `GPIO37` / I2C3 SDA | I2C SDA | LT9611 SDA | HDMI bridge I2C address is `0x3B`. |
+| LT9611 HDMI bridge | `GPIO36` / I2C3 SCL | I2C SCL | LT9611 SCL | HDMI bridge. |
+| LT9611 HDMI bridge | `GPIO22` | Input | LT9611 IRQ | HDMI bridge interrupt. |
+| LT9611 HDMI bridge | `GPIO24` | Output | LT9611 reset | HDMI bridge reset. |
+| GC2093 camera | `IO8` / I2C4 SDA | I2C SDA | Camera SDA | Camera sensor I2C address is `0x37`. |
+| GC2093 camera | `IO7` / I2C4 SCL | I2C SCL | Camera SCL | Camera control bus. |
+| GC2093 camera | `IO13` / MCLK1 | Output | Camera MCLK1 | CSI2 camera clock. |
+| GC2093 camera | `GPIO21` | Output | CSI2 sensor reset | Camera sensor reset. |
+| GC2093 camera | MIPI CSI2 | Input | Camera data | Used by camera preview, capture, RTSP, and AI camera features. |
+| DW9714 focus actuator | `IO8` / I2C4 SDA | I2C SDA | Focus SDA | Optional VCM; focus actuator I2C address is `0x0C`. |
+| DW9714 focus actuator | `IO7` / I2C4 SCL | I2C SCL | Focus SCL | Focus actuator control bus. |
 | SD card | `GPIO54` | SDIO CMD | SD CMD | Boot/storage SDMMC path. |
 | SD card | `GPIO55` | SDIO CLK | SD CLK | Boot/storage SDMMC path. |
 | SD card | `GPIO56` | SDIO D0 | SD D0 | Boot/storage SDMMC path. |
 | SD card | `GPIO57` | SDIO D1 | SD D1 | Boot/storage SDMMC path. |
 | SD card | `GPIO58` | SDIO D2 | SD D2 | Boot/storage SDMMC path. |
 | SD card | `GPIO59` | SDIO D3 | SD D3 | Boot/storage SDMMC path. |
-| Wi-Fi | SDIO | I/O | RTL8189FS or RTL8723DS Wi-Fi | RTL8723DS Bluetooth requires separate BT UART hardware signals; SDIO covers Wi-Fi only. |
+| Wi-Fi | SDIO | I/O | RTL8189FS Wi-Fi | Wi-Fi. |
 | USB host | USB | I/O | USB Ethernet, USB modem, USB Bluetooth | Supported by the root filesystem packages included by the BSP. |
 | SX1262/LR2021 LoRa | `GPIO16` | SPI MOSI | MOSI | Main-board LoRa SPI. |
 | SX1262/LR2021 LoRa | `GPIO17` | SPI MISO | MISO | Main-board LoRa SPI. |
@@ -96,7 +97,7 @@ AHT20 sensing, and the MAX98357A external I2S amplifier.
 | --- | --- | --- | --- | --- |
 | nRF52840 UART | `P0.11` / Arduino `11` RX | `GPIO3` / UART1 TX | Output | K230 sends AT commands to nRF52840 on `/dev/ttyS1`, 115200 8N1. |
 | nRF52840 UART | `P0.12` / Arduino `12` TX | `GPIO4` / UART1 RX | Input | nRF52840 sends AT responses and BLE events to K230. |
-| nRF52840 LED | `P1.00` / Arduino `32` |Blue LED (mounted on the nRF52840 board) | Output from nRF52840 | Communication/activity LED driven by the nRF52840 firmware. |
+| nRF52840 LED | `P1.00` / Arduino `32` | Blue LED (mounted on the nRF52840 board) | Output from nRF52840 | Communication/activity LED driven by the nRF52840 firmware. |
 | nRF52840 debug | USB CDC `Serial` | Host computer | I/O | 115200 baud debug output when the nRF52840 USB-C port is connected. |
 | AHT20 sensor | SCL | `GPIO46` / I2C4 SCL | I2C | 7-bit I2C address `0x38`. |
 | AHT20 sensor | SDA | `GPIO47` / I2C4 SDA | I2C | Shares the expansion I2C bus. |
@@ -138,10 +139,11 @@ keyboard backlight, battery gauge, charger, and GPIO expander devices.
 | --- | --- | --- |
 | `0x0C` | DW9714 focus actuator | Optional camera module |
 | `0x37` | GC2093 camera sensor | K230 main board |
+| `0x3B` | LT9611 HDMI bridge | K230 main board |
 | `0x5D` | GT9895 / Goodix touch controller | K230 main board |
 | `0x6B` | BQ25896 charger | nRF9151 keyboard base |
 | `0x38` | AHT20 temperature/humidity sensor | nRF52840 base |
-| `0x20`-`0x27` | XL9555 GPIO expander | nRF9151 keyboard base; address depends on hardware strap/version |
+| `0x20` | XL9555 GPIO expander | nRF9151 keyboard base |
 | `0x34` | TCA8418 keyboard controller | nRF9151 keyboard base |
 | `0x55` | BQ27220 battery gauge | nRF9151 keyboard base |
 | `0x5A` | DRV2605 haptic-feedback driver | Optional nRF9151 keyboard base variant |
