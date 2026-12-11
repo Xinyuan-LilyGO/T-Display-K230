@@ -719,6 +719,8 @@ lv_obj_t *ui_settings_nav_row(lv_obj_t *parent, int y, const char *symbol,
     lv_obj_t *row = lv_obj_create(parent);
     int row_w = ui_fit_width(parent, 24, 520);
 
+    (void)color;
+
     ui_style_button(row);
     lv_obj_set_pos(row, 24, y);
     lv_obj_set_size(row, row_w, 94);
@@ -732,15 +734,12 @@ lv_obj_t *ui_settings_nav_row(lv_obj_t *parent, int y, const char *symbol,
     lv_obj_t *icon_box = lv_obj_create(row);
     lv_obj_set_size(icon_box, 54, 54);
     lv_obj_align(icon_box, LV_ALIGN_LEFT_MID, 0, 0);
-    lv_obj_set_style_radius(icon_box, 8, 0);
-    lv_obj_set_style_bg_opa(icon_box, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(icon_box, 0, 0);
-    ui_style_icon_box_for_page(icon_box, page, color);
+    ui_style_icon_box_for_page(icon_box, (int)page);
     lv_obj_clear_flag(icon_box, LV_OBJ_FLAG_SCROLLABLE);
     ui_make_click_forwarder(icon_box);
 
     ui_create_page_icon(icon_box, page, symbol, &lv_font_montserrat_22,
-                        0xFFFFFF, 54);
+                        ui_icon_semantic_color((int)page), 54);
 
     lv_obj_t *name = ui_label(row, title, &lv_font_montserrat_20, 0xF2F5F8);
     lv_obj_align(name, LV_ALIGN_TOP_LEFT, 76, 14);

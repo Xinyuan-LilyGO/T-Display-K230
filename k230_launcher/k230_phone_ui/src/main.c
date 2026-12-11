@@ -343,9 +343,10 @@ static lv_obj_t *home_power_source_badge;
 static lv_obj_t *home_power_draw_badge;
 static lv_obj_t *home_eth_badge;
 static lv_obj_t *home_eth_badge_text_label;
-static lv_obj_t *home_summary_network_label;
 static lv_obj_t *home_summary_battery_label;
-static lv_obj_t *home_summary_notifications_label;
+static lv_obj_t *home_summary_ip_label;
+static lv_obj_t *home_summary_battery_fill;
+static int home_summary_battery_track_width;
 static lv_obj_t *home_apps_scroll;
 static uint64_t home_telemetry_last_us;
 static lv_timer_t *home_telemetry_timer;
@@ -747,6 +748,7 @@ static void *wifi_scan_thread_cb(void *arg);
 static void *wifi_connect_thread_cb(void *arg);
 static void update_home_telemetry_labels(int force);
 static void home_summary_refresh(void);
+static void status_update_audio_route(void);
 static void request_fast_refresh(void);
 static void start_power_key_monitor(void);
 static void stop_power_key_monitor(void);
@@ -1866,6 +1868,8 @@ static void app_apply_theme_styles(int theme_index)
                               ui_theme_map_color(0x2A3037, 2));
     lv_style_set_bg_color(&style_button_pressed,
                           ui_theme_map_color(0x2D3744, 0));
+    ui_icons_apply_theme();
+    status_update_audio_route();
 }
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font,
@@ -5739,7 +5743,7 @@ static void status_audio_set_image_color(lv_obj_t *obj, uint32_t color)
     if(!obj || !lv_obj_is_valid(obj)) {
         return;
     }
-    lv_obj_set_style_image_recolor(obj, lv_color_hex(color), 0);
+    lv_obj_set_style_image_recolor(obj, ui_theme_color(color), 0);
     lv_obj_set_style_image_recolor_opa(obj, LV_OPA_COVER, 0);
 }
 
@@ -6347,12 +6351,12 @@ void app_refresh_status_bar(void)
     app_request_fast_refresh();
 }
 
-static lv_obj_t *icon_tile(lv_obj_t *parent, const app_item_t *item, int x, int y,
-                           int w, int h)
+static lv_obj_t *icon_tile(lv_obj_t *parent, const app_item_t *item,
+                           int semantic_index, int x, int y, int w, int h)
 {
     lv_obj_t *tile = lv_obj_create(parent);
     int wide_tile = h >= 116;
-    int icon_size = wide_tile ? 68 : 58;
+    int icon_size = wide_tile ? 92 : 58;
     int icon_y = wide_tile ? 8 : 4;
     int name_y = icon_y + icon_size + (wide_tile ? 10 : 8);
     int name_h = h - name_y - 8;
@@ -6365,6 +6369,9 @@ static lv_obj_t *icon_tile(lv_obj_t *parent, const app_item_t *item, int x, int 
     lv_obj_add_style(tile, &style_button_pressed, LV_STATE_PRESSED);
     lv_obj_set_pos(tile, x, y);
     lv_obj_set_size(tile, w, h);
+    lv_obj_set_style_bg_opa(tile, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(tile, 0, 0);
+    lv_obj_set_style_shadow_width(tile, 0, 0);
     lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(tile, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(tile, 6);
@@ -6372,15 +6379,16 @@ static lv_obj_t *icon_tile(lv_obj_t *parent, const app_item_t *item, int x, int 
 
     lv_obj_t *icon_box = lv_obj_create(tile);
     lv_obj_add_style(icon_box, &style_icon, 0);
-    ui_style_icon_box_for_page(icon_box, item->page, item->color);
     lv_obj_set_size(icon_box, icon_size, icon_size);
+    ui_style_icon_box_for_page(icon_box, semantic_index);
     lv_obj_align(icon_box, LV_ALIGN_TOP_MID, 0, icon_y);
     lv_obj_clear_flag(icon_box, LV_OBJ_FLAG_SCROLLABLE);
     make_click_forwarder(icon_box);
 
     ui_create_page_icon(icon_box, item->page, item->symbol,
                         wide_tile ? &lv_font_montserrat_28 :
-                        &lv_font_montserrat_24, 0xFFFFFF, icon_size);
+                        &lv_font_montserrat_24,
+                        ui_icon_semantic_color(semantic_index), icon_size);
 
     lv_obj_t *name = label(tile, item->title,
                            wide_tile ? &lv_font_montserrat_18 :
@@ -6467,230 +6475,137 @@ static void create_home_app_grid(lv_obj_t *parent, int cols, int tile_w,
         col = visible_index % cols;
         row = visible_index / cols;
 
-        icon_tile(parent, &app_items[i], col * (tile_w + gap_x),
+        icon_tile(parent, &app_items[i], visible_index,
+                  col * (tile_w + gap_x),
                   row * (tile_h + gap_y), tile_w, tile_h);
         visible_index++;
     }
 }
 
-static lv_obj_t *home_status_row(lv_obj_t *parent, int y, int w,
-                                 const char *symbol, const char *title,
-                                 const char *value, uint32_t value_color,
-                                 lv_obj_t **title_label_out,
-                                 lv_obj_t **value_label_out,
-                                 lv_obj_t **badge_out,
-                                 lv_obj_t **badge_text_out)
-{
-    lv_obj_t *row = lv_obj_create(parent);
-    int row_x = 18;
-    int row_w = w - row_x;
-    int badge_size = 30;
-    if(row_w < 240) {
-        row_x = 12;
-        row_w = w - row_x;
-    }
-    lv_obj_add_style(row, &style_button, 0);
-    lv_obj_set_pos(row, row_x, y);
-    lv_obj_set_size(row, row_w, 54);
-    lv_obj_set_style_bg_color(row, lv_color_hex(0x121923), 0);
-    lv_obj_set_style_border_color(row, lv_color_hex(0x263442), 0);
-    lv_obj_set_style_pad_all(row, 6, 0);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-
-    lv_obj_t *badge = lv_obj_create(row);
-    lv_obj_set_size(badge, badge_size, badge_size);
-    lv_obj_align(badge, LV_ALIGN_LEFT_MID, 0, 0);
-    lv_obj_set_style_radius(badge, 8, 0);
-    lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(badge, lv_color_hex(value_color), 0);
-    lv_obj_set_style_border_width(badge, 0, 0);
-    lv_obj_clear_flag(badge, LV_OBJ_FLAG_SCROLLABLE);
-
-    lv_obj_t *badge_text = label(badge, symbol, &lv_font_montserrat_12, 0xFFFFFF);
-    lv_obj_center(badge_text);
-
-    lv_obj_t *name = label(row, title, &lv_font_montserrat_12, 0x9AA4AF);
-    lv_obj_set_width(name, row_w - 64);
-    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
-    lv_obj_align(name, LV_ALIGN_TOP_LEFT, 42, 4);
-
-    lv_obj_t *state = label(row, value, &lv_font_montserrat_16, value_color);
-    lv_obj_set_width(state, row_w - 64);
-    lv_label_set_long_mode(state, LV_LABEL_LONG_DOT);
-    lv_obj_align(state, LV_ALIGN_TOP_LEFT, 42, 22);
-    if(title_label_out) {
-        *title_label_out = name;
-    }
-    if(value_label_out) {
-        *value_label_out = state;
-    }
-    if(badge_out) {
-        *badge_out = badge;
-    }
-    if(badge_text_out) {
-        *badge_text_out = badge_text;
-    }
-
-    return row;
-}
-
 static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
-                                int h, int include_network)
+                                int h, int compact)
 {
-    lv_obj_t *card = lv_obj_create(parent);
-    int inner_w = w - 16;
-    int row_h = include_network ? 19 : 25;
-    int line_y = include_network ? 2 : 5;
+    lv_obj_t *summary = lv_obj_create(parent);
+    lv_obj_t *battery_caption;
+    lv_obj_t *battery_track;
+    lv_obj_t *ip_caption;
+    int battery_y = compact ? 0 : 12;
+    int track_y = compact ? 34 : 44;
+    int ip_y = compact ? 51 : 63;
+    int percent_font = compact ? 20 : 28;
+    int caption_font = compact ? 10 : 11;
 
-    home_summary_network_label = NULL;
     home_summary_battery_label = NULL;
-    home_summary_notifications_label = NULL;
-    lv_obj_set_pos(card, x, y);
-    lv_obj_set_size(card, w, h);
-    lv_obj_set_style_bg_color(card, lv_color_hex(0x121923), 0);
-    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(card, lv_color_hex(0x263442), 0);
-    lv_obj_set_style_border_width(card, 1, 0);
-    lv_obj_set_style_radius(card, 8, 0);
-    lv_obj_set_style_pad_all(card, 8, 0);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    home_summary_ip_label = NULL;
+    home_summary_battery_fill = NULL;
+    home_summary_battery_track_width = w;
 
-    if(include_network) {
-        home_summary_network_label = label(card, "Network: --",
-                                            &lv_font_montserrat_14, 0x9AA4AF);
-        lv_obj_set_width(home_summary_network_label, inner_w);
-        lv_label_set_long_mode(home_summary_network_label, LV_LABEL_LONG_DOT);
-        lv_obj_align(home_summary_network_label, LV_ALIGN_TOP_LEFT, 0, line_y);
-        line_y += row_h;
+    lv_obj_set_pos(summary, x, y);
+    lv_obj_set_size(summary, w, h);
+    lv_obj_set_style_bg_opa(summary, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(summary, 0, 0);
+    lv_obj_set_style_pad_all(summary, 0, 0);
+    lv_obj_clear_flag(summary, LV_OBJ_FLAG_SCROLLABLE);
+
+    if(!compact) {
+        lv_obj_t *divider = lv_obj_create(summary);
+
+        lv_obj_set_size(divider, w, 1);
+        lv_obj_set_pos(divider, 0, 0);
+        lv_obj_set_style_bg_color(divider, lv_color_hex(0x293440), 0);
+        lv_obj_set_style_bg_opa(divider, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(divider, 0, 0);
+        lv_obj_clear_flag(divider,
+                          LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     }
 
-    home_summary_battery_label = label(card, "Battery: checking",
-                                        &lv_font_montserrat_14, 0x9AA4AF);
-    lv_obj_set_width(home_summary_battery_label, inner_w);
-    lv_label_set_long_mode(home_summary_battery_label, LV_LABEL_LONG_DOT);
-    lv_obj_align(home_summary_battery_label, LV_ALIGN_TOP_LEFT, 0, line_y);
-    line_y += row_h;
+    home_summary_battery_label = label(summary, "--%",
+                                        compact ? &lv_font_montserrat_20 :
+                                        &lv_font_montserrat_28, 0xF2F5F8);
+    lv_obj_align(home_summary_battery_label, LV_ALIGN_TOP_LEFT, 0, battery_y);
 
-    home_summary_notifications_label = label(card, "No new notifications",
-                                               &lv_font_montserrat_14,
-                                               0x9AA4AF);
-    lv_obj_set_width(home_summary_notifications_label, inner_w);
-    lv_label_set_long_mode(home_summary_notifications_label,
-                           LV_LABEL_LONG_DOT);
-    lv_obj_align(home_summary_notifications_label, LV_ALIGN_TOP_LEFT, 0,
-                 line_y);
+    battery_caption = label(summary, ui_tr("Battery"),
+                            &lv_font_montserrat_12, 0x9AA4AF);
+    lv_obj_align_to(battery_caption, home_summary_battery_label,
+                    LV_ALIGN_OUT_RIGHT_MID, 8, 0);
+
+    battery_track = lv_obj_create(summary);
+    lv_obj_set_size(battery_track, w, 3);
+    lv_obj_set_pos(battery_track, 0, track_y);
+    lv_obj_set_style_bg_color(battery_track, lv_color_hex(0x293440), 0);
+    lv_obj_set_style_bg_opa(battery_track, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(battery_track, 0, 0);
+    lv_obj_set_style_radius(battery_track, LV_RADIUS_CIRCLE, 0);
+    lv_obj_clear_flag(battery_track,
+                      LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    home_summary_battery_fill = lv_obj_create(battery_track);
+    lv_obj_set_size(home_summary_battery_fill, 0, 3);
+    lv_obj_set_pos(home_summary_battery_fill, 0, 0);
+    lv_obj_set_style_bg_color(home_summary_battery_fill,
+                              lv_color_hex(0x25C281), 0);
+    lv_obj_set_style_bg_opa(home_summary_battery_fill, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(home_summary_battery_fill, 0, 0);
+    lv_obj_set_style_radius(home_summary_battery_fill, LV_RADIUS_CIRCLE, 0);
+    lv_obj_clear_flag(home_summary_battery_fill,
+                      LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    ip_caption = label(summary, ui_tr("IP address"),
+                       &lv_font_montserrat_12, 0x9AA4AF);
+    lv_obj_align(ip_caption, LV_ALIGN_TOP_LEFT, 0, ip_y);
+
+    home_summary_ip_label = label(summary, "--", &lv_font_montserrat_12,
+                                   0xF2F5F8);
+    lv_obj_set_width(home_summary_ip_label, w);
+    lv_label_set_long_mode(home_summary_ip_label, LV_LABEL_LONG_DOT);
+    lv_obj_align(home_summary_ip_label, LV_ALIGN_TOP_LEFT, 0, ip_y + 14);
 }
 
 static void home_summary_refresh(void)
 {
-    char network_title[32];
-    char network_value[64];
-    char network_text[112];
-    char battery_text[48];
-    char notification_text[512];
-    uint32_t network_color;
-    int cache_valid;
-    int battery_available;
+    char ip[64];
     int battery_soc;
-    int charging;
-    ui_notification_t notifications[UI_NOTIFICATION_CAPACITY];
-    size_t notification_count;
-    size_t latest_unread = UI_NOTIFICATION_CAPACITY;
-    unsigned unread = 0;
+    int battery_width = 0;
 
-    if(!home_summary_network_label && !home_summary_battery_label &&
-       !home_summary_notifications_label) {
+    if(!home_summary_ip_label && !home_summary_battery_label) {
         return;
     }
 
-    pthread_mutex_lock(&home_telemetry_lock);
-    snprintf(network_title, sizeof(network_title), "%s", home_eth_title_cache);
-    snprintf(network_value, sizeof(network_value), "%s", home_eth_cache);
-    network_color = home_eth_cache_color;
-    pthread_mutex_unlock(&home_telemetry_lock);
-    snprintf(network_text, sizeof(network_text), "%s: %s",
-             network_title, network_value);
-
-    pthread_mutex_lock(&status_hw_lock);
-    cache_valid = status_battery_cache_valid;
-    battery_available = status_battery_available_cache;
-    battery_soc = status_battery_soc_cache;
-    charging = status_battery_charging_cache;
-    pthread_mutex_unlock(&status_hw_lock);
-    if(!cache_valid) {
-        snprintf(battery_text, sizeof(battery_text), "Battery: checking");
-    } else if(!battery_available || battery_soc < 0 || battery_soc > 100) {
-        snprintf(battery_text, sizeof(battery_text), "Battery: unavailable");
-    } else {
-        snprintf(battery_text, sizeof(battery_text), charging ?
-                 "Battery: %d%% · charging" : "Battery: %d%%", battery_soc);
+    if(read_iface_ip(NET_ETH_IFACE, ip, sizeof(ip)) != 0 &&
+       read_iface_ip(NET_WIFI_IFACE, ip, sizeof(ip)) != 0) {
+        snprintf(ip, sizeof(ip), "--");
     }
 
-    notification_count = ui_notification_snapshot(notifications,
-                                                   UI_NOTIFICATION_CAPACITY,
-                                                   NULL);
-    for(size_t i = 0; i < notification_count; ++i) {
-        if(notifications[i].unread) {
-            unread++;
-            if(latest_unread == UI_NOTIFICATION_CAPACITY) {
-                latest_unread = i;
-            }
+    if(app_get_battery_soc_cached(&battery_soc) == 0) {
+        char battery_text[12];
+
+        snprintf(battery_text, sizeof(battery_text), "%d%%", battery_soc);
+        battery_width = home_summary_battery_track_width * battery_soc / 100;
+        if(home_summary_battery_label &&
+           lv_obj_is_valid(home_summary_battery_label)) {
+            lv_label_set_text(home_summary_battery_label, battery_text);
+            lv_obj_set_style_text_color(home_summary_battery_label,
+                                        lv_color_hex(battery_soc <= 15 ?
+                                                     0xEF4D5A : 0xF2F5F8), 0);
         }
     }
-    if(unread > 0 && latest_unread < notification_count) {
-        snprintf(notification_text, sizeof(notification_text),
-                 "%u new · %s: %s", unread,
-                 notifications[latest_unread].source,
-                 notifications[latest_unread].text);
-    } else {
-        snprintf(notification_text, sizeof(notification_text),
-                 "No new notifications");
-    }
 
-    if(home_summary_network_label &&
-       lv_obj_is_valid(home_summary_network_label)) {
-        lv_label_set_text(home_summary_network_label, network_text);
-        lv_obj_set_style_text_color(home_summary_network_label,
-                                    lv_color_hex(network_color), 0);
+    if(home_summary_battery_fill &&
+       lv_obj_is_valid(home_summary_battery_fill)) {
+        lv_obj_set_width(home_summary_battery_fill, battery_width);
     }
-    if(home_summary_battery_label &&
-       lv_obj_is_valid(home_summary_battery_label)) {
-        lv_label_set_text(home_summary_battery_label, battery_text);
-        lv_obj_set_style_text_color(home_summary_battery_label,
-                                    lv_color_hex(!cache_valid ||
-                                                 !battery_available ?
-                                                 0x9AA4AF :
-                                                 (battery_soc <= 15 ?
-                                                  0xEF4D5A : 0x25C281)), 0);
-    }
-    if(home_summary_notifications_label &&
-       lv_obj_is_valid(home_summary_notifications_label)) {
-        lv_label_set_text(home_summary_notifications_label,
-                          notification_text);
-        lv_obj_set_style_text_color(home_summary_notifications_label,
-                                    lv_color_hex(unread ? 0xF5A524 :
-                                                 0x9AA4AF), 0);
+    if(home_summary_ip_label && lv_obj_is_valid(home_summary_ip_label)) {
+        lv_label_set_text(home_summary_ip_label, ip);
     }
 }
 
 static void create_home(lv_obj_t *scr)
 {
-    char temp_text[64];
-    char power_source_text[64];
-    char power_draw_text[64];
-    char eth_title[32];
-    char eth_symbol[8];
-    char eth_text[64];
-    uint32_t temp_color;
-    uint32_t source_color;
-    uint32_t draw_color;
-    uint32_t eth_color;
     int logical_w = display_logical_width();
     int logical_h = display_logical_height();
     int landscape = display_orientation_is_landscape();
-    int margin = landscape ? 24 : 24;
-    int status_h = 54;
-    int top = status_h + 16;
+    int margin = 24;
+    int top = STATUS_BAR_H + 16;
 
     home_temp_value_label = NULL;
     home_power_source_value_label = NULL;
@@ -6702,23 +6617,9 @@ static void create_home(lv_obj_t *scr)
     home_power_draw_badge = NULL;
     home_eth_badge = NULL;
     home_eth_badge_text_label = NULL;
-    home_summary_network_label = NULL;
     home_summary_battery_label = NULL;
-    home_summary_notifications_label = NULL;
-    pthread_mutex_lock(&home_telemetry_lock);
-    snprintf(temp_text, sizeof(temp_text), "%s", home_temp_cache);
-    snprintf(power_source_text, sizeof(power_source_text), "%s",
-             home_power_source_cache);
-    snprintf(power_draw_text, sizeof(power_draw_text), "%s",
-             home_power_draw_cache);
-    snprintf(eth_title, sizeof(eth_title), "%s", home_eth_title_cache);
-    snprintf(eth_symbol, sizeof(eth_symbol), "%s", home_eth_symbol_cache);
-    snprintf(eth_text, sizeof(eth_text), "%s", home_eth_cache);
-    temp_color = home_temp_cache_color;
-    source_color = home_power_source_cache_color;
-    draw_color = home_power_draw_cache_color;
-    eth_color = home_eth_cache_color;
-    pthread_mutex_unlock(&home_telemetry_lock);
+    home_summary_ip_label = NULL;
+    home_summary_battery_fill = NULL;
 
     if(landscape) {
         int gap = 18;
@@ -6728,12 +6629,11 @@ static void create_home(lv_obj_t *scr)
         int grid_w;
         int grid_inner_w;
         int tile_w;
-        int tile_h = 118;
+        int tile_h = 142;
         int gap_x = 14;
-        int gap_y = 12;
+        int gap_y = 0;
         int app_pad = 10;
         int cols;
-        int card_w;
 
         if(left_w < 300) {
             left_w = 300;
@@ -6741,8 +6641,8 @@ static void create_home(lv_obj_t *scr)
         if(left_w > 344) {
             left_w = 344;
         }
-        if(body_h < 360) {
-            body_h = logical_h - top;
+        if(body_h < 300) {
+            body_h = logical_h - top - 8;
         }
 
         grid_x = margin + left_w + gap;
@@ -6765,66 +6665,31 @@ static void create_home(lv_obj_t *scr)
             tile_w = 96;
         }
 
-        touch_trace_log("HOME_LAYOUT landscape logical=%dx%d left=%d grid=%d,%d "
-                        "inner=%d cols=%d tile=%dx%d",
-                        logical_w, logical_h, left_w, grid_x, grid_w,
-                        grid_inner_w, cols, tile_w, tile_h);
-
         if(left_w > 0) {
             lv_obj_t *dash = panel(scr, margin, top, left_w, body_h);
-            lv_obj_set_style_bg_color(dash, lv_color_hex(0x0E151D), 0);
-            lv_obj_set_style_border_color(dash, lv_color_hex(0x24313D), 0);
-            lv_obj_set_style_shadow_width(dash, 8, 0);
-            lv_obj_set_style_shadow_opa(dash, LV_OPA_20, 0);
-            lv_obj_set_style_shadow_color(dash, lv_color_hex(0x25C281), 0);
-            lv_obj_set_style_pad_all(dash, 14, 0);
-            if(body_h < 410) {
-                lv_obj_add_flag(dash, LV_OBJ_FLAG_SCROLLABLE);
-                lv_obj_set_scroll_dir(dash, LV_DIR_VER);
-                lv_obj_set_scrollbar_mode(dash, LV_SCROLLBAR_MODE_OFF);
-            }
-
-            lv_obj_t *accent = lv_obj_create(dash);
-            lv_obj_set_pos(accent, 0, 0);
-            lv_obj_set_size(accent, 6, body_h - 28);
-            lv_obj_set_style_bg_color(accent, lv_color_hex(0x25C281), 0);
-            lv_obj_set_style_bg_opa(accent, LV_OPA_COVER, 0);
-            lv_obj_set_style_border_width(accent, 0, 0);
-            lv_obj_set_style_radius(accent, 3, 0);
-            lv_obj_clear_flag(accent, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_style_bg_color(dash, lv_color_hex(0x171F28), 0);
+            lv_obj_set_style_border_color(dash, lv_color_hex(0x293440), 0);
+            lv_obj_set_style_shadow_width(dash, 0, 0);
+            lv_obj_set_style_pad_all(dash, 0, 0);
+            lv_obj_set_style_radius(dash, 8, 0);
+            lv_obj_clear_flag(dash, LV_OBJ_FLAG_SCROLLABLE);
 
             home_time_label = NULL;
 
-            lv_obj_t *name = label(dash, "T-Display-K230",
-                                   &lv_font_montserrat_22,
+            lv_obj_t *kicker = label(dash, "DEVICE · T-DISPLAY",
+                                 &lv_font_montserrat_12, 0x9AA4AF);
+            lv_obj_align(kicker, LV_ALIGN_TOP_LEFT, 22, 16);
+
+            lv_obj_t *name = label(dash, "K230", &lv_font_montserrat_32,
                                    0xF2F5F8);
-            lv_obj_set_width(name, left_w - 52);
-            lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
-            lv_obj_align(name, LV_ALIGN_TOP_LEFT, 20, 8);
+            lv_obj_align(name, LV_ALIGN_TOP_LEFT, 22, 40);
 
             date_label = label(dash, "--", &lv_font_montserrat_16, 0x9AA4AF);
-            lv_obj_set_width(date_label, left_w - 52);
+            lv_obj_set_width(date_label, left_w - 44);
             lv_label_set_long_mode(date_label, LV_LABEL_LONG_DOT);
-            lv_obj_align(date_label, LV_ALIGN_TOP_LEFT, 20, 38);
+            lv_obj_align(date_label, LV_ALIGN_TOP_LEFT, 22, 82);
 
-            home_summary_create(dash, 8, 70, left_w - 36, 76, 1);
-
-            card_w = left_w - 34;
-            home_status_row(dash, 154, card_w, eth_symbol, eth_title,
-                            eth_text, eth_color, &home_eth_title_label,
-                            &home_eth_value_label, &home_eth_badge,
-                            &home_eth_badge_text_label);
-            home_status_row(dash, 212, card_w, "TMP", "K230 Thermal",
-                            temp_text, temp_color, NULL,
-                            &home_temp_value_label, &home_temp_badge, NULL);
-            home_status_row(dash, 270, card_w, "PWR", "Power Source",
-                            power_source_text, source_color, NULL,
-                            &home_power_source_value_label,
-                            &home_power_source_badge, NULL);
-            home_status_row(dash, 328, card_w, "ENE", "Energy",
-                            power_draw_text, draw_color, NULL,
-                            &home_power_draw_value_label,
-                            &home_power_draw_badge, NULL);
+            home_summary_create(dash, 22, body_h - 118, left_w - 44, 110, 0);
             home_summary_refresh();
         } else {
             home_time_label = NULL;
@@ -6832,7 +6697,7 @@ static void create_home(lv_obj_t *scr)
         }
 
         lv_obj_t *apps = scroll_region(scr, grid_x, top, grid_w, body_h);
-        lv_obj_set_style_bg_color(apps, lv_color_hex(0x0B1117), 0);
+        lv_obj_set_style_bg_color(apps, lv_color_hex(0x0B0F14), 0);
         lv_obj_set_style_bg_opa(apps, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(apps, 8, 0);
         lv_obj_set_style_pad_all(apps, app_pad, 0);
@@ -6845,82 +6710,45 @@ static void create_home(lv_obj_t *scr)
         return;
     }
 
-    lv_obj_t *hero = panel(scr, 24, 70, 520, 150);
-    lv_obj_set_style_bg_color(hero, lv_color_hex(0x142033), 0);
-
-    home_time_label = NULL;
-
-    lv_obj_t *name = label(hero, "T-Display-K230", &lv_font_montserrat_26,
-                           0xF2F5F8);
-    lv_obj_set_width(name, 272);
-    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
-    lv_obj_align(name, LV_ALIGN_TOP_LEFT, 6, 18);
-
-    date_label = label(hero, "--", &lv_font_montserrat_18, 0x9AA4AF);
-    lv_obj_set_width(date_label, 272);
-    lv_label_set_long_mode(date_label, LV_LABEL_LONG_DOT);
-    lv_obj_align(date_label, LV_ALIGN_TOP_LEFT, 8, 58);
-
-    home_eth_badge = lv_obj_create(hero);
-    lv_obj_set_size(home_eth_badge, 54, 54);
-    lv_obj_set_style_radius(home_eth_badge, 8, 0);
-    lv_obj_set_style_bg_color(home_eth_badge, lv_color_hex(eth_color), 0);
-    lv_obj_set_style_bg_opa(home_eth_badge, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(home_eth_badge, 0, 0);
-    lv_obj_clear_flag(home_eth_badge, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_align(home_eth_badge, LV_ALIGN_RIGHT_MID, -168, 0);
-    lv_obj_t *eth_icon = label(home_eth_badge, eth_symbol,
-                               &lv_font_montserrat_14, 0xFFFFFF);
-    home_eth_badge_text_label = eth_icon;
-    lv_obj_center(eth_icon);
-
-    home_eth_value_label = label(hero, eth_text, &lv_font_montserrat_22,
-                                 eth_color);
-    lv_obj_set_width(home_eth_value_label, 142);
-    lv_label_set_long_mode(home_eth_value_label, LV_LABEL_LONG_DOT);
-    lv_obj_align(home_eth_value_label, LV_ALIGN_RIGHT_MID, -8, -2);
-
-    lv_obj_t *thermal_card = panel(scr, 24, 238, 250, 160);
-    lv_obj_t *thermal_title = label(thermal_card, "K230 Thermal",
-                                    &lv_font_montserrat_20, 0xF2F5F8);
-    lv_obj_align(thermal_title, LV_ALIGN_TOP_LEFT, 0, 0);
-    lv_obj_t *thermal_state = label(thermal_card, temp_text,
-                                    &lv_font_montserrat_28, temp_color);
-    home_temp_value_label = thermal_state;
-    lv_obj_align(thermal_state, LV_ALIGN_BOTTOM_LEFT, 0, -16);
-    lv_obj_t *thermal_note = label(thermal_card, "Die temperature",
-                                   &lv_font_montserrat_16, 0x9AA4AF);
-    lv_obj_align(thermal_note, LV_ALIGN_BOTTOM_LEFT, 0, 16);
-
-    lv_obj_t *power_card = panel(scr, 294, 238, 250, 160);
-    lv_obj_t *power_title = label(power_card, "Power", &lv_font_montserrat_20,
-                                  0xF2F5F8);
-    lv_obj_align(power_title, LV_ALIGN_TOP_LEFT, 0, 0);
-    lv_obj_t *power_state = label(power_card, power_source_text,
-                                  &lv_font_montserrat_24, source_color);
-    home_power_source_value_label = power_state;
-    lv_obj_set_width(power_state, 218);
-    lv_label_set_long_mode(power_state, LV_LABEL_LONG_DOT);
-    lv_obj_align(power_state, LV_ALIGN_BOTTOM_LEFT, 0, -48);
-    lv_obj_t *power_note = label(power_card, power_draw_text,
-                                 &lv_font_montserrat_16, draw_color);
-    home_power_draw_value_label = power_note;
-    lv_obj_set_width(power_note, 218);
-    lv_label_set_long_mode(power_note, LV_LABEL_LONG_DOT);
-    lv_obj_align(power_note, LV_ALIGN_BOTTOM_LEFT, 0, -12);
-
     {
-        int summary_x = 24;
-        int summary_y = 410;
-        int summary_w = ui_fit_width(scr, summary_x, 520);
-        int apps_y = 500;
-        int apps_h = logical_h - apps_y - 24;
+        int dash_w = ui_fit_width(scr, margin, 520);
+        int dash_h = 136;
+        int apps_y = top + dash_h + 16;
+        int apps_h = logical_h - apps_y - margin;
+        int tile_w = (logical_w - margin * 2 - 3 * 12) / 4;
+        lv_obj_t *dash = panel(scr, margin, top, dash_w, dash_h);
 
-        home_summary_create(scr, summary_x, summary_y, summary_w, 76, 0);
+        lv_obj_set_style_bg_color(dash, lv_color_hex(0x171F28), 0);
+        lv_obj_set_style_border_color(dash, lv_color_hex(0x293440), 0);
+        lv_obj_set_style_shadow_width(dash, 0, 0);
+        lv_obj_set_style_pad_all(dash, 0, 0);
+        lv_obj_set_style_radius(dash, 8, 0);
+        lv_obj_clear_flag(dash, LV_OBJ_FLAG_SCROLLABLE);
+
+        home_time_label = NULL;
+
+        lv_obj_t *kicker = label(dash, "DEVICE · T-DISPLAY",
+                                 &lv_font_montserrat_12, 0x9AA4AF);
+        lv_obj_align(kicker, LV_ALIGN_TOP_LEFT, 18, 10);
+
+        lv_obj_t *name = label(dash, "K230", &lv_font_montserrat_28,
+                               0xF2F5F8);
+        lv_obj_align(name, LV_ALIGN_TOP_LEFT, 18, 32);
+
+        date_label = label(dash, "--", &lv_font_montserrat_14, 0x9AA4AF);
+        lv_obj_set_width(date_label, 245);
+        lv_label_set_long_mode(date_label, LV_LABEL_LONG_DOT);
+        lv_obj_align(date_label, LV_ALIGN_TOP_LEFT, 18, 82);
+
+        home_summary_create(dash, dash_w - 204, 16, 188, 104, 1);
         home_summary_refresh();
-        lv_obj_t *apps = scroll_region(scr, 24, apps_y,
-                                       logical_w - 48, apps_h);
-        create_home_app_grid(apps, 4, 118, 106, 12, 6);
+
+        lv_obj_t *apps = scroll_region(scr, margin, apps_y,
+                                       logical_w - margin * 2, apps_h);
+        lv_obj_set_style_bg_color(apps, lv_color_hex(0x0B0F14), 0);
+        lv_obj_set_style_bg_opa(apps, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(apps, 8, 0);
+        create_home_app_grid(apps, 4, tile_w, 106, 12, 6);
         home_apply_scroll_restore(apps);
     }
 
@@ -7031,6 +6859,8 @@ static lv_obj_t *settings_nav_row(lv_obj_t *parent, int y, const char *symbol,
     lv_obj_t *row = lv_obj_create(parent);
     int row_w = ui_fit_width(parent, 0, 520);
 
+    (void)color;
+
     lv_obj_add_style(row, &style_button, 0);
     lv_obj_add_style(row, &style_button_pressed, LV_STATE_PRESSED);
     lv_obj_set_pos(row, 0, y);
@@ -7045,12 +6875,12 @@ static lv_obj_t *settings_nav_row(lv_obj_t *parent, int y, const char *symbol,
     lv_obj_add_style(icon_box, &style_icon, 0);
     lv_obj_set_size(icon_box, 54, 54);
     lv_obj_align(icon_box, LV_ALIGN_LEFT_MID, 0, 0);
-    ui_style_icon_box_for_page(icon_box, page, color);
+    ui_style_icon_box_for_page(icon_box, (int)page);
     lv_obj_clear_flag(icon_box, LV_OBJ_FLAG_SCROLLABLE);
     make_click_forwarder(icon_box);
 
     ui_create_page_icon(icon_box, page, symbol, &lv_font_montserrat_22,
-                        0xFFFFFF, 54);
+                        ui_icon_semantic_color((int)page), 54);
 
     lv_obj_t *name = label(row, title, &lv_font_montserrat_20, 0xF2F5F8);
     lv_obj_align(name, LV_ALIGN_TOP_LEFT, 76, 14);
@@ -13380,9 +13210,9 @@ static void cleanup_page_state(void)
     home_power_draw_badge = NULL;
     home_eth_badge = NULL;
     home_eth_badge_text_label = NULL;
-    home_summary_network_label = NULL;
     home_summary_battery_label = NULL;
-    home_summary_notifications_label = NULL;
+    home_summary_ip_label = NULL;
+    home_summary_battery_fill = NULL;
     home_apps_scroll = NULL;
     home_telemetry_last_us = 0;
     touch_area = NULL;

@@ -3,14 +3,15 @@
 Generated launcher icons for the K230 phone UI.
 
 Base glyphs: [Material Design Icons by Pictogrammers](https://github.com/Templarian/MaterialDesign-SVG), Apache-2.0.
-The generated app-icon SVG files use a simple rounded background plus the MDI glyph path.
-The matching PNG files are pre-rendered 96x96 fallback assets. The launcher normally uses
-embedded RGB565A8 `lv_image_dsc_t` data generated from these PNG files at the UI's common
-54/58/68 pixel sizes, so app list scrolling does not need runtime PNG decoding or scaling.
+The generated app-icon SVG files use a themed background plus the MDI glyph path. The
+Launcher embeds 96×96 A8 glyph masks generated from the SVG paths by
+`k230_launcher/scripts/generate_ui_icon_assets.py`. LVGL applies each app's semantic color,
+while the selected skin supplies the icon background and shape. PNG files remain fallback assets.
 
 | Source file | Runtime file | MDI source | Color |
 | --- | --- | --- |
 | `camera.svg` | `camera.png` | `camera` | `#3DA5FF` |
+| `qrcode.svg` | `qrcode.png` | `qrcode-scan` | `#22C55E` |
 | `music.svg` | `music.png` | `music-circle` | `#2563EB` |
 | `video.svg` | `video.png` | `filmstrip` | `#F43F5E` |
 | `radio.svg` | `radio.png` | `radio` | `#25C281` |

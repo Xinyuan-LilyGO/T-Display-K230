@@ -6,6 +6,12 @@
     "runtime": "camera.png"
   },
   {
+    "file": "qrcode.svg",
+    "mdi": "qrcode-scan",
+    "color": "#22C55E",
+    "runtime": "qrcode.png"
+  },
+  {
     "file": "music.svg",
     "mdi": "music-circle",
     "color": "#2563EB",

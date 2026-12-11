@@ -9,8 +9,9 @@ extern "C" {
 
 const char *ui_icon_path_for_page(page_id_t page);
 int ui_page_has_asset_icon(page_id_t page);
-void ui_style_icon_box_for_page(lv_obj_t *box, page_id_t page,
-                                uint32_t fallback_color);
+void ui_style_icon_box_for_page(lv_obj_t *box, int semantic_index);
+void ui_icons_apply_theme(void);
+uint32_t ui_icon_semantic_color(int index);
 lv_obj_t *ui_create_page_icon(lv_obj_t *parent, page_id_t page,
                               const char *fallback_symbol,
                               const lv_font_t *fallback_font,
