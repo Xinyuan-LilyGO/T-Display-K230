@@ -1,3 +1,5 @@
+#include "ui_theme.h"
+
 #include "ui_mic_spectrum.h"
 
 #include "ui_audio.h"

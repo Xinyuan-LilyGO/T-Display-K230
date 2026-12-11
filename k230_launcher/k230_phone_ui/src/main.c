@@ -176,7 +176,7 @@
 #define NET_WIFI_CONNECT_LOG "/tmp/k230_wifi_connect.log"
 #define NET_WIFI_SCAN_LOG "/tmp/k230_wifi_scan.log"
 #define BACKLIGHT_PATH_MAX 160
-#define BACKLIGHT_MIN_VALUE 20
+#define BACKLIGHT_MIN_PERCENT 8
 #define DISPLAY_ORIENTATION_PORTRAIT "portrait"
 #define DISPLAY_ORIENTATION_LANDSCAPE "landscape"
 #define DISPLAY_ROTATION_ENV "K230_DISPLAY_ROTATION"
@@ -319,6 +319,7 @@ static lv_obj_t *status_audio_item_obj;
 static lv_obj_t *status_audio_earphone_img;
 static lv_obj_t *status_audio_speaker_img;
 static lv_obj_t *status_location_label;
+static lv_obj_t *status_lte_item_obj;
 static lv_obj_t *status_lte_bars[4];
 static lv_obj_t *status_lte_x_label;
 static lv_obj_t *status_wifi_item_obj;
@@ -755,6 +756,7 @@ static void stop_power_key_monitor(void);
 static void power_key_shutdown_visual_poll(void);
 static void low_battery_shutdown_visual_poll(void);
 static void status_bar_relayout(void);
+static void status_apply_theme_visibility(void);
 static lv_obj_t *label(lv_obj_t *parent, const char *text,
                        const lv_font_t *font, uint32_t color);
 static lv_obj_t *panel(lv_obj_t *parent, int x, int y, int w, int h);
@@ -1869,7 +1871,9 @@ static void app_apply_theme_styles(int theme_index)
     lv_style_set_bg_color(&style_button_pressed,
                           ui_theme_map_color(0x2D3744, 0));
     ui_icons_apply_theme();
+    ui_fonts_apply_theme(main_display);
     status_update_audio_route();
+    status_bar_relayout();
 }
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font,
@@ -1915,6 +1919,7 @@ static lv_obj_t *panel(lv_obj_t *parent, int x, int y, int w, int h)
     lv_obj_t *obj = lv_obj_create(parent);
     int fit_w = ui_fit_width(parent, x, w);
 
+    ui_theme_set_opacity_role(obj, "panel");
     lv_obj_add_style(obj, &style_panel, 0);
     lv_obj_set_pos(obj, x, y);
     lv_obj_set_size(obj, fit_w, h);
@@ -3448,11 +3453,13 @@ static int find_backlight_device(void)
 
 static int backlight_min_value(void)
 {
-    if(backlight_max_value > 0 && backlight_max_value < BACKLIGHT_MIN_VALUE) {
-        return backlight_max_value;
-    }
+    int minimum = backlight_max_value > 0 ?
+                  backlight_max_value * BACKLIGHT_MIN_PERCENT / 100 : 1;
 
-    return BACKLIGHT_MIN_VALUE;
+    if(minimum < 1) {
+        minimum = 1;
+    }
+    return minimum;
 }
 
 static int clamp_backlight_value(int value)
@@ -3533,13 +3540,16 @@ void app_set_backlight_value(int percent)
     if(find_backlight_device() != 0 || backlight_max_value <= 0) {
         return;
     }
-    if(percent < 0) {
-        percent = 0;
+    if(percent < BACKLIGHT_MIN_PERCENT) {
+        percent = BACKLIGHT_MIN_PERCENT;
     }
     if(percent > 100) {
         percent = 100;
     }
     value = backlight_max_value * percent / 100;
+    if(value < backlight_min_value()) {
+        value = backlight_min_value();
+    }
     if(write_backlight_value(value) == 0) {
         snprintf(pref_value, sizeof(pref_value), "%d",
                  backlight_current_value);
@@ -4510,6 +4520,7 @@ static lv_obj_t *create_page_root(int x)
 {
     lv_obj_t *root = lv_obj_create(ensure_ui_stage());
 
+    ui_theme_set_opacity_role(root, "page");
     lv_obj_set_pos(root, 0, 0);
     lv_obj_set_size(root, display_logical_width(), display_logical_height());
     lv_obj_set_style_bg_opa(root, LV_OPA_TRANSP, 0);
@@ -6140,15 +6151,58 @@ static void status_set_lte_bars(int level, uint32_t color, int unknown)
 
 static int status_group_width_current(void)
 {
-    int items = 4;
-    int width = STATUS_BAR_ITEM_W + STATUS_BAR_LTE_W +
-                STATUS_BAR_ITEM_W + STATUS_BAR_BATTERY_W;
+    int items = 0;
+    int width = 0;
 
-    if(status_wifi_visible) {
+    if(ui_theme_status_icon_enabled("gnss")) {
         width += STATUS_BAR_ITEM_W;
         items++;
     }
+    if(ui_theme_status_icon_enabled("lte")) {
+        width += STATUS_BAR_LTE_W;
+        items++;
+    }
+
+    if(status_wifi_visible && ui_theme_status_icon_enabled("wifi")) {
+        width += STATUS_BAR_ITEM_W;
+        items++;
+    }
+    if(ui_theme_status_icon_enabled("bluetooth")) {
+        width += STATUS_BAR_ITEM_W;
+        items++;
+    }
+    if(ui_theme_status_icon_enabled("battery")) {
+        width += STATUS_BAR_BATTERY_W;
+        items++;
+    }
+    if(items == 0) {
+        return 0;
+    }
     return width + STATUS_BAR_ITEM_GAP * (items - 1);
+}
+
+static void status_apply_theme_visibility(void)
+{
+    lv_obj_t *location_item = status_location_label ?
+        lv_obj_get_parent(status_location_label) : NULL;
+    lv_obj_t *ble_item = status_ble_label ?
+        lv_obj_get_parent(status_ble_label) : NULL;
+    lv_obj_t *battery_item = status_battery_shell_obj ?
+        lv_obj_get_parent(status_battery_shell_obj) : NULL;
+
+    status_audio_set_obj_visible(status_audio_item_obj,
+                                 ui_theme_status_icon_enabled("volume"));
+    status_audio_set_obj_visible(location_item,
+                                 ui_theme_status_icon_enabled("gnss"));
+    status_audio_set_obj_visible(status_lte_item_obj,
+                                 ui_theme_status_icon_enabled("lte"));
+    status_audio_set_obj_visible(status_wifi_item_obj,
+                                 status_wifi_visible &&
+                                 ui_theme_status_icon_enabled("wifi"));
+    status_audio_set_obj_visible(ble_item,
+                                 ui_theme_status_icon_enabled("bluetooth"));
+    status_audio_set_obj_visible(battery_item,
+                                 ui_theme_status_icon_enabled("battery"));
 }
 
 static void status_set_wifi_visible(int visible)
@@ -6225,6 +6279,7 @@ static void status_bar_relayout(void)
     if(!status_bar_obj || !lv_obj_is_valid(status_bar_obj)) {
         return;
     }
+    status_apply_theme_visibility();
     lv_obj_set_size(status_bar_obj, display_logical_width(), STATUS_BAR_H);
     if(time_label && lv_obj_is_valid(time_label)) {
         lv_obj_align(time_label, LV_ALIGN_CENTER, 0, 0);
@@ -6289,7 +6344,7 @@ static void create_status_bar(lv_obj_t *scr)
 
     status_icon_item(status_group_obj, LV_SYMBOL_GPS,
                      0x8B949E, &status_location_label);
-    status_lte_item(status_group_obj);
+    status_lte_item_obj = status_lte_item(status_group_obj);
     status_wifi_item_obj = status_icon_item(status_group_obj, LV_SYMBOL_WIFI,
                                             0x8B949E,
                                             &status_wifi_label);
@@ -13520,7 +13575,7 @@ static void create_display_page(lv_obj_t *scr)
     info_row(body, 170, "Panel refresh", "RM69A10 tuned", 0x3DA5FF);
 
     has_backlight = find_backlight_device() == 0;
-    slider_min = has_backlight ? backlight_min_value() : BACKLIGHT_MIN_VALUE;
+    slider_min = has_backlight ? backlight_min_value() : BACKLIGHT_MIN_PERCENT;
     slider_value = has_backlight ? clamp_backlight_value(backlight_current_value) :
                    slider_min;
     display_backlight_label = label(body, "Brightness", &lv_font_montserrat_22,
@@ -14735,9 +14790,9 @@ int main(void)
 #if LV_USE_FFMPEG
     lv_ffmpeg_init();
 #endif
+    ui_theme_init();
     ui_fonts_init();
     ui_i18n_init();
-    ui_theme_init();
     ui_status_shade_init();
     ui_time_settings_apply_startup();
     ui_nrf52840_manager_startup();

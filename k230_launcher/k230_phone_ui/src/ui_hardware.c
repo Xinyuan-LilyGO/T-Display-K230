@@ -1,3 +1,5 @@
+#include "ui_theme.h"
+
 #include "ui_hardware.h"
 
 #include "ui_audio.h"
@@ -83,7 +85,7 @@
 #define BOOT0_FADE_STEPS 12
 #define BOOT0_FADE_STEP_US 25000
 #define HARDWARE_BACKLIGHT_PATH_MAX 160
-#define HARDWARE_BACKLIGHT_MIN_VALUE 20
+#define HARDWARE_BACKLIGHT_MIN_PERCENT 8
 #define HOTKEY_OSD_HIDE_MS 950
 #define HOTKEY_OSD_FADE_MS 160
 #define BUTTON_BOOT0_IOMUX_IO0_OFFSET 0U
@@ -4663,8 +4665,7 @@ static void keyboard_hotkey_adjust_screen_brightness(int delta)
 {
     int value = hardware_read_backlight_raw();
     int max_value = hardware_read_backlight_max_raw();
-    int min_value = max_value < HARDWARE_BACKLIGHT_MIN_VALUE ?
-                    max_value : HARDWARE_BACKLIGHT_MIN_VALUE;
+    int min_value;
     int step;
     int next_value;
     int percent;
@@ -4673,8 +4674,10 @@ static void keyboard_hotkey_adjust_screen_brightness(int delta)
     if(max_value <= 0) {
         max_value = 255;
     }
+    min_value = max_value * HARDWARE_BACKLIGHT_MIN_PERCENT / 100;
     if(min_value < 1) {
-        min_value = 1;
+        min_value = max_value < HARDWARE_BACKLIGHT_MIN_PERCENT ?
+                    max_value : 1;
     }
     if(value < 0) {
         value = min_value;

@@ -1,5 +1,6 @@
 #define UI_THEME_IMPLEMENTATION
 #include "ui_theme.h"
+#include "ui_theme_config.h"
 #include "ui_prefs.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,7 @@ static const theme_meta_t theme_meta[UI_THEME_COUNT] = {
     {"cloud", "Cloud White"},
     {"mint", "Mint Green"},
     {"sakura", "Sakura Pink"},
+    {"custom", "Custom"},
 };
 
 static const theme_map_t midnight_map[] = {
@@ -96,11 +98,37 @@ typedef struct color_entry {
     lv_color_t canonical;
     lv_style_selector_t selector;
     unsigned char property;
+    unsigned char opacity;
 } color_entry_t;
 
 static color_entry_t *entries;
 static int current;
 static void (*global_style_hook)(int theme_index);
+static const char *opacity_role_for_obj(lv_obj_t *obj);
+static void track_opacity(lv_obj_t *obj, lv_opa_t opacity,
+                          lv_style_selector_t selector, int property);
+
+typedef ui_theme_config_t custom_theme_t;
+
+static custom_theme_t custom_theme;
+
+typedef struct opacity_role_entry {
+    struct opacity_role_entry *next;
+    lv_obj_t *obj;
+    unsigned char role;
+} opacity_role_entry_t;
+
+static opacity_role_entry_t *opacity_roles;
+
+static void custom_theme_load(void)
+{
+    const char *path = getenv("K230_THEME_JSON");
+
+    if(!path || !path[0]) {
+        path = "/root/app/k230_phone_ui/themes/custom.json";
+    }
+    ui_theme_config_load(path, &custom_theme);
+}
 
 int ui_theme_index(const char *id)
 {
@@ -138,6 +166,7 @@ void ui_theme_init(void)
 {
     char id[24];
 
+    custom_theme_load();
     if(ui_prefs_get("ui.theme", id, sizeof(id), "obsidian") != 0) {
         snprintf(id, sizeof(id), "%s", "obsidian");
     }
@@ -157,6 +186,38 @@ static uint32_t lookup_map(int theme, uint32_t canonical)
     return 0;
 }
 
+static uint32_t custom_color(uint32_t canonical)
+{
+    switch(canonical) {
+    case 0x0B0F14:
+    case 0x05070A:
+    case 0x101418:
+        return custom_theme.background;
+    case 0x171F28: return custom_theme.surface;
+    case 0x171B20:
+    case 0x151B22:
+    case 0x101820:
+    case 0x121923:
+        return custom_theme.panel;
+    case 0x293440: return custom_theme.border;
+    case 0xF2F5F8: return custom_theme.text;
+    case 0x9AA4AF: return custom_theme.muted;
+    case 0x25C281: return custom_theme.accent;
+    case 0x1F3B2E: return custom_theme.success;
+    case 0x2B6852: return custom_theme.success;
+    case 0xF5A524: return custom_theme.warning;
+    case 0xEF4D5A: return custom_theme.danger;
+    case 0x222832: return custom_theme.button;
+    case 0x2D3744: return custom_theme.button_pressed;
+    case 0x1B2631: return custom_theme.control;
+    case 0x2B3642:
+    case 0xFFFFFF:
+        return custom_theme.control;
+    case 0x203B32: return custom_theme.control_active;
+    default: return 0;
+    }
+}
+
 static lv_color_t mapped(lv_color_t c, int property)
 {
     int index = current;
@@ -170,6 +231,20 @@ static lv_color_t mapped(lv_color_t c, int property)
     int min = r < g ? r : g;
     int l;
 
+    if(index != 0 && (property == 0 || property == 1)) {
+        switch(hex) {
+        case 0x3DA5FF:
+        case 0x2563EB:
+        case 0x22D3EE:
+        case 0x8B5CF6:
+        case 0xEC4899:
+        case 0xA855F7:
+            return ui_theme_color(0x25C281);
+        default:
+            break;
+        }
+    }
+
     if(b > max) {
         max = b;
     }
@@ -177,7 +252,12 @@ static lv_color_t mapped(lv_color_t c, int property)
         min = b;
     }
 
-    if(index != 0) {
+    if(index == UI_THEME_CUSTOM) {
+        found = custom_color(hex);
+        if(found) {
+            return lv_color_hex(found);
+        }
+    } else if(index != 0) {
         found = lookup_map(index, hex);
         if(found) {
             return lv_color_hex(found);
@@ -227,6 +307,12 @@ lv_color_t ui_theme_color(uint32_t canonical)
 {
     uint32_t found;
 
+    if(current == UI_THEME_CUSTOM) {
+        found = custom_color(canonical);
+        if(found) {
+            return lv_color_hex(found);
+        }
+    }
     if(current != 0) {
         found = lookup_map(current, canonical);
         if(found) {
@@ -243,13 +329,155 @@ lv_color_t ui_theme_color_for_index(int theme_index, uint32_t canonical)
     if(theme_index < 0 || theme_index >= UI_THEME_COUNT) {
         theme_index = 0;
     }
-    if(theme_index != 0) {
+    if(theme_index == UI_THEME_CUSTOM) {
+        found = custom_color(canonical);
+        if(found) {
+            return lv_color_hex(found);
+        }
+    } else if(theme_index != 0) {
         found = lookup_map(theme_index, canonical);
         if(found) {
             return lv_color_hex(found);
         }
     }
     return lv_color_hex(canonical);
+}
+
+int ui_theme_scrollbars_visible(void)
+{
+    return 0;
+}
+
+int ui_theme_status_icon_enabled(const char *id)
+{
+    static const char *const ids[] = {
+        "volume", "gnss", "lte", "wifi", "bluetooth", "battery",
+    };
+    int i;
+
+    if(current != UI_THEME_CUSTOM || !id) {
+        return 1;
+    }
+    for(i = 0; i < 6; i++) {
+        if(strcmp(id, ids[i]) == 0) {
+            return custom_theme.status_icon[i];
+        }
+    }
+    return 1;
+}
+
+int ui_theme_font_size_delta(void)
+{
+    return current == UI_THEME_CUSTOM ? custom_theme.font_delta : 0;
+}
+
+const char *ui_theme_font_path(const char *role)
+{
+    if(current == UI_THEME_CUSTOM && role && strcmp(role, "ui") == 0 &&
+       custom_theme.font_path[0]) {
+        return custom_theme.font_path;
+    }
+    return NULL;
+}
+
+int ui_theme_opacity_for_role(const char *role, int value)
+{
+    int scale = 100;
+
+    if(current == UI_THEME_CUSTOM && role) {
+        if(strcmp(role, "panel") == 0) {
+            scale = custom_theme.panel_opa;
+        } else if(strcmp(role, "control") == 0) {
+            scale = custom_theme.control_opa;
+        } else {
+            scale = custom_theme.page_opa;
+        }
+    }
+    value = value < 0 ? 0 : value > 255 ? 255 : value;
+    return value * scale / 100;
+}
+
+static void opacity_role_deleted(lv_event_t *event)
+{
+    lv_obj_t *obj = lv_event_get_target(event);
+    opacity_role_entry_t **item = &opacity_roles;
+
+    while(*item) {
+        if((*item)->obj == obj) {
+            opacity_role_entry_t *deleted_entry = *item;
+            *item = deleted_entry->next;
+            free(deleted_entry);
+        } else {
+            item = &(*item)->next;
+        }
+    }
+}
+
+void ui_theme_set_opacity_role(lv_obj_t *obj, const char *role)
+{
+    opacity_role_entry_t *entry;
+    unsigned char kind = role && strcmp(role, "panel") == 0 ? 1 :
+                         role && strcmp(role, "control") == 0 ? 2 : 0;
+
+    if(!obj) {
+        return;
+    }
+    for(entry = opacity_roles; entry; entry = entry->next) {
+        if(entry->obj == obj) {
+            entry->role = kind;
+            lv_obj_set_style_bg_opa(
+                obj, (lv_opa_t)ui_theme_opacity_for_role(
+                         kind == 1 ? "panel" : kind == 2 ? "control" : "page",
+                         LV_OPA_COVER), 0);
+            return;
+        }
+    }
+    entry = malloc(sizeof(*entry));
+    if(!entry) {
+        return;
+    }
+    entry->obj = obj;
+    entry->role = kind;
+    entry->next = opacity_roles;
+    opacity_roles = entry;
+    lv_obj_add_event_cb(obj, opacity_role_deleted, LV_EVENT_DELETE, NULL);
+    lv_obj_set_style_bg_opa(
+        obj, (lv_opa_t)ui_theme_opacity_for_role(
+                 kind == 1 ? "panel" : kind == 2 ? "control" : "page",
+                 LV_OPA_COVER), 0);
+}
+
+static const char *opacity_role_for_obj(lv_obj_t *obj)
+{
+    opacity_role_entry_t *entry;
+
+    for(entry = opacity_roles; entry; entry = entry->next) {
+        if(entry->obj == obj) {
+            return entry->role == 1 ? "panel" :
+                   entry->role == 2 ? "control" : "page";
+        }
+    }
+    return lv_obj_has_flag(obj, LV_OBJ_FLAG_CLICKABLE) ? "control" : "page";
+}
+
+void ui_theme_set_bg_opa(lv_obj_t *obj, lv_opa_t value,
+                         lv_style_selector_t selector)
+{
+    track_opacity(obj, value, selector, 4);
+}
+
+void ui_theme_set_text_opa(lv_obj_t *obj, lv_opa_t value,
+                           lv_style_selector_t selector)
+{
+    track_opacity(obj, value, selector, 5);
+}
+
+void ui_theme_set_scrollbar_mode(lv_obj_t *obj, lv_scrollbar_mode_t mode)
+{
+    (void)mode;
+    lv_obj_set_scrollbar_mode(
+        obj, ui_theme_scrollbars_visible() ? LV_SCROLLBAR_MODE_AUTO :
+                                             LV_SCROLLBAR_MODE_OFF);
 }
 
 static void write_entry(color_entry_t *e)
@@ -266,8 +494,18 @@ static void write_entry(color_entry_t *e)
     case 2:
         lv_obj_set_style_border_color(e->obj, c, e->selector);
         break;
-    default:
+    case 3:
         lv_obj_set_style_outline_color(e->obj, c, e->selector);
+        break;
+    case 4:
+        lv_obj_set_style_bg_opa(
+            e->obj, (lv_opa_t)ui_theme_opacity_for_role(
+                        opacity_role_for_obj(e->obj), e->opacity), e->selector);
+        break;
+    default:
+        lv_obj_set_style_text_opa(
+            e->obj, (lv_opa_t)ui_theme_opacity_for_role("page", e->opacity),
+            e->selector);
         break;
     }
 }
@@ -321,6 +559,41 @@ static void track(lv_obj_t *obj, lv_color_t c, lv_style_selector_t selector,
     write_entry(e);
 }
 
+static void track_opacity(lv_obj_t *obj, lv_opa_t opacity,
+                          lv_style_selector_t selector, int property)
+{
+    color_entry_t *entry;
+    int seen = 0;
+
+    if(!obj) {
+        return;
+    }
+    for(entry = entries; entry; entry = entry->next) {
+        if(entry->obj == obj) {
+            seen = 1;
+            if(entry->selector == selector && entry->property == property) {
+                break;
+            }
+        }
+    }
+    if(!entry) {
+        entry = calloc(1, sizeof(*entry));
+        if(!entry) {
+            return;
+        }
+        entry->obj = obj;
+        entry->selector = selector;
+        entry->property = (unsigned char)property;
+        entry->next = entries;
+        entries = entry;
+        if(!seen) {
+            lv_obj_add_event_cb(obj, deleted, LV_EVENT_DELETE, NULL);
+        }
+    }
+    entry->opacity = (unsigned char)opacity;
+    write_entry(entry);
+}
+
 void ui_theme_set_bg(lv_obj_t *obj, lv_color_t c, lv_style_selector_t selector)
 {
     track(obj, c, selector, 0);
@@ -353,11 +626,22 @@ void ui_theme_set_outline(lv_obj_t *obj, lv_color_t c,
 int ui_theme_apply(int index)
 {
     color_entry_t *e;
+    opacity_role_entry_t *role;
 
     if(index < 0 || index >= UI_THEME_COUNT) {
         index = 0;
     }
     current = index;
+    for(role = opacity_roles; role; role = role->next) {
+        if(lv_obj_is_valid(role->obj)) {
+            const char *name = role->role == 1 ? "panel" :
+                               role->role == 2 ? "control" : "page";
+            lv_obj_set_style_bg_opa(
+                role->obj, (lv_opa_t)ui_theme_opacity_for_role(name,
+                                                               LV_OPA_COVER),
+                0);
+        }
+    }
     for(e = entries; e; e = e->next) {
         write_entry(e);
     }
@@ -369,4 +653,29 @@ int ui_theme_apply(int index)
         lv_obj_invalidate(lv_layer_top());
     }
     return 0;
+}
+
+int ui_theme_reload_custom(void)
+{
+    custom_theme_load();
+    if(current == UI_THEME_CUSTOM) {
+        return ui_theme_apply(UI_THEME_CUSTOM);
+    }
+    return 0;
+}
+
+uint32_t ui_theme_semantic_color(int index)
+{
+    static const uint32_t canonical[6] = {
+        0x3DA5FF, 0x8B5CF6, 0x25C281, 0x8B98A8, 0x8B5CF6, 0xF59E0B,
+    };
+
+    if(index < 0) {
+        index = -index;
+    }
+    index %= 6;
+    return current == UI_THEME_CUSTOM ? custom_theme.semantic[index] :
+           ((uint32_t)ui_theme_color(canonical[index]).red << 16) |
+           ((uint32_t)ui_theme_color(canonical[index]).green << 8) |
+           ui_theme_color(canonical[index]).blue;
 }

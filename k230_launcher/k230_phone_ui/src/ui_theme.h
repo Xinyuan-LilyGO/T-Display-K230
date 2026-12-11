@@ -4,7 +4,9 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-#define UI_THEME_COUNT 5
+#define UI_THEME_BUILTIN_COUNT 5
+#define UI_THEME_CUSTOM 5
+#define UI_THEME_COUNT 6
 void ui_theme_init(void);
 int ui_theme_index(const char *id);
 const char *ui_theme_id(int index);
@@ -13,6 +15,7 @@ int ui_theme_current(void);
 /* Call from the LVGL thread. Returns 0 when the theme was applied; the
  * caller is responsible for persisting the theme id afterwards. */
 int ui_theme_apply(int index);
+int ui_theme_reload_custom(void);
 /* Map a canonical launcher color to the current theme. Unknown colors are
  * passed through unchanged. */
 lv_color_t ui_theme_color(uint32_t canonical);
@@ -33,6 +36,18 @@ void ui_theme_set_bg_fixed(lv_obj_t *, lv_color_t, lv_style_selector_t);
 void ui_theme_set_text(lv_obj_t *, lv_color_t, lv_style_selector_t);
 void ui_theme_set_border(lv_obj_t *, lv_color_t, lv_style_selector_t);
 void ui_theme_set_outline(lv_obj_t *, lv_color_t, lv_style_selector_t);
+void ui_theme_set_bg_opa(lv_obj_t *, lv_opa_t, lv_style_selector_t);
+void ui_theme_set_text_opa(lv_obj_t *, lv_opa_t, lv_style_selector_t);
+void ui_theme_set_text_font(lv_obj_t *, const lv_font_t *,
+                            lv_style_selector_t);
+int ui_theme_scrollbars_visible(void);
+int ui_theme_status_icon_enabled(const char *id);
+uint32_t ui_theme_semantic_color(int index);
+int ui_theme_font_size_delta(void);
+const char *ui_theme_font_path(const char *role);
+int ui_theme_opacity_for_role(const char *role, int value);
+void ui_theme_set_scrollbar_mode(lv_obj_t *, lv_scrollbar_mode_t);
+void ui_theme_set_opacity_role(lv_obj_t *, const char *role);
 #ifdef __cplusplus
 }
 #endif
@@ -43,5 +58,9 @@ void ui_theme_set_outline(lv_obj_t *, lv_color_t, lv_style_selector_t);
 #define lv_obj_set_style_text_color ui_theme_set_text
 #define lv_obj_set_style_border_color ui_theme_set_border
 #define lv_obj_set_style_outline_color ui_theme_set_outline
+#define lv_obj_set_style_bg_opa ui_theme_set_bg_opa
+#define lv_obj_set_style_text_opa ui_theme_set_text_opa
+#define lv_obj_set_style_text_font ui_theme_set_text_font
+#define lv_obj_set_scrollbar_mode ui_theme_set_scrollbar_mode
 #endif
 #endif

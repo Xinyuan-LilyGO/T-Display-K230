@@ -1,3 +1,5 @@
+#include "ui_theme.h"
+
 #include "ui_meshtastic.h"
 
 #include "ui_audio.h"

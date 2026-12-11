@@ -1,3 +1,5 @@
+#include "ui_theme.h"
+
 #include "ui_i2c_scan.h"
 
 #include "ui_hardware.h"

@@ -1,3 +1,5 @@
+#include "ui_theme.h"
+
 #include "ui_hdmi_test.h"
 
 #include "ui_i18n.h"

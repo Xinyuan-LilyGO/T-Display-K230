@@ -213,6 +213,7 @@ set(RADIOLIB_REQUIRED_SOURCES
 
 set(K230_PHONE_UI_SOURCES
     ui_theme.c
+    ui_theme_config.c
     ui_status_model.c
     ui_status_shade.c
     main.c
@@ -743,6 +744,7 @@ install(PROGRAMS ${CMAKE_CURRENT_SOURCE_DIR}/k230_storage_expand.sh
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/fonts DESTINATION /root/app/k230_phone_ui)
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/data DESTINATION /root/app/k230_phone_ui)
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/icons DESTINATION /root/app/k230_phone_ui)
+install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/themes DESTINATION /root/app/k230_phone_ui)
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/models/face_detection_320.kmodel)
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/models/face_detection_320.kmodel
             DESTINATION /root/app/face_detect)

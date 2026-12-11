@@ -164,6 +164,8 @@ int ui_safe_content_width(lv_obj_t *parent, int design_w);
 int ui_fonts_init(void);
 void ui_fonts_apply_theme(lv_display_t *disp);
 const lv_font_t *ui_font_for_text(const char *text, const lv_font_t *fallback);
+void ui_theme_set_text_font(lv_obj_t *obj, const lv_font_t *font,
+                            lv_style_selector_t selector);
 int ui_fonts_cjk_ready(void);
 const char *ui_font_size_mode(void);
 const char *ui_font_size_label(void);

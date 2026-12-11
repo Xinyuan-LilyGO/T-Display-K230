@@ -1,3 +1,5 @@
+#include "ui_theme.h"
+
 #include "ui_lora.h"
 
 #include "adsb_decoder.h"

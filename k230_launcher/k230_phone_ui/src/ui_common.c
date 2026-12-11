@@ -5,6 +5,8 @@
 #include "ui_i18n.h"
 #include "ui_prefs.h"
 
+#undef lv_obj_set_style_text_font
+
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,7 +33,15 @@ typedef struct {
     lv_font_t *ja_font;
     lv_font_t *sc_font;
     lv_font_t *emoji_font;
+    lv_font_t *custom_font;
 } ui_font_slot_t;
+
+typedef struct ui_font_object_entry {
+    struct ui_font_object_entry *next;
+    lv_obj_t *obj;
+    const lv_font_t *source_font;
+    lv_style_selector_t selector;
+} ui_font_object_entry_t;
 
 static int ui_fonts_started;
 static int ui_fonts_ready;
@@ -41,6 +51,8 @@ static int ui_fonts_emoji_ready;
 static int ui_font_size_loaded;
 static int ui_font_size_delta;
 static char ui_font_size_mode_value[8] = "medium";
+static char ui_custom_font_loaded_path[256];
+static ui_font_object_entry_t *ui_font_objects;
 static uint64_t ui_network_route_last_us;
 static char ui_network_route_last_preferred[16] = "";
 static int ui_network_route_last_eth_carrier = -2;
@@ -49,17 +61,17 @@ static int ui_network_route_last_wifi_ip;
 static uint64_t ui_network_eth_dhcp_last_us;
 
 static ui_font_slot_t ui_font_slots[] = {
-    { &lv_font_montserrat_12, 12, NULL, NULL, NULL, NULL },
-    { &lv_font_montserrat_14, 14, NULL, NULL, NULL, NULL },
-    { &lv_font_montserrat_16, 16, NULL, NULL, NULL, NULL },
-    { &lv_font_montserrat_18, 18, NULL, NULL, NULL, NULL },
-    { &lv_font_montserrat_20, 20, NULL, NULL, NULL, NULL },
-    { &lv_font_montserrat_22, 22, NULL, NULL, NULL, NULL },
-    { &lv_font_montserrat_24, 24, NULL, NULL, NULL, NULL },
-    { &lv_font_montserrat_26, 26, NULL, NULL, NULL, NULL },
-    { &lv_font_montserrat_28, 28, NULL, NULL, NULL, NULL },
-    { &lv_font_montserrat_32, 32, NULL, NULL, NULL, NULL },
-    { &lv_font_montserrat_48, 48, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_12, 12, NULL, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_14, 14, NULL, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_16, 16, NULL, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_18, 18, NULL, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_20, 20, NULL, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_22, 22, NULL, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_24, 24, NULL, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_26, 26, NULL, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_28, 28, NULL, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_32, 32, NULL, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_48, 48, NULL, NULL, NULL, NULL, NULL },
 };
 
 static int ui_text_is_symbol(const char *text)
@@ -144,6 +156,21 @@ static int ui_font_slot_index_for_fallback(const lv_font_t *fallback)
     return 2;
 }
 
+static const lv_font_t *ui_font_canonical_source(const lv_font_t *font)
+{
+    size_t i;
+
+    for(i = 0; i < sizeof(ui_font_slots) / sizeof(ui_font_slots[0]); i++) {
+        if(font == ui_font_slots[i].fallback || font == ui_font_slots[i].font ||
+           font == ui_font_slots[i].ja_font || font == ui_font_slots[i].sc_font ||
+           font == ui_font_slots[i].emoji_font ||
+           font == ui_font_slots[i].custom_font) {
+            return ui_font_slots[i].fallback;
+        }
+    }
+    return font;
+}
+
 static void ui_font_size_apply_mode(const char *mode)
 {
     if(mode && strcmp(mode, "small") == 0) {
@@ -176,7 +203,8 @@ static ui_font_slot_t *ui_font_slot_scaled_for_fallback(const lv_font_t *fallbac
     int max_index = (int)(sizeof(ui_font_slots) / sizeof(ui_font_slots[0])) - 1;
 
     ui_font_size_load();
-    index = ui_font_slot_index_for_fallback(fallback) + ui_font_size_delta;
+    index = ui_font_slot_index_for_fallback(fallback) + ui_font_size_delta +
+            ui_theme_font_size_delta();
     if(index < 0) {
         index = 0;
     }
@@ -268,6 +296,40 @@ static void ui_fonts_link_fallbacks(void)
         }
     }
 }
+
+static void ui_custom_fonts_load(const char *path)
+{
+    size_t i;
+    size_t count = sizeof(ui_font_slots) / sizeof(ui_font_slots[0]);
+
+    if((path && strcmp(path, ui_custom_font_loaded_path) == 0) ||
+       (!path && !ui_custom_font_loaded_path[0])) {
+        return;
+    }
+    for(i = 0; i < count; i++) {
+        if(ui_font_slots[i].custom_font) {
+            lv_freetype_font_delete(ui_font_slots[i].custom_font);
+            ui_font_slots[i].custom_font = NULL;
+        }
+    }
+    ui_custom_font_loaded_path[0] = '\0';
+    if(!path || !path[0] || access(path, R_OK) != 0) {
+        return;
+    }
+    for(i = 0; i < count; i++) {
+        lv_font_t *font = lv_freetype_font_create(
+            path, LV_FREETYPE_FONT_RENDER_MODE_BITMAP,
+            ui_font_slots[i].size, LV_FREETYPE_FONT_STYLE_NORMAL);
+        if(font) {
+            ui_font_slots[i].custom_font = font;
+            if(ui_fonts_emoji_ready && ui_font_slots[i].emoji_font) {
+                font->fallback = ui_font_slots[i].emoji_font;
+            }
+        }
+    }
+    snprintf(ui_custom_font_loaded_path, sizeof(ui_custom_font_loaded_path),
+             "%s", path);
+}
 #endif
 
 int ui_fonts_init(void)
@@ -309,13 +371,35 @@ void ui_fonts_apply_theme(lv_display_t *disp)
         return;
     }
 
+    ui_custom_fonts_load(ui_theme_font_path("ui"));
+
     theme_font_sample = ui_i18n_is_chinese() ? "中文" : "CJK";
-    theme = lv_theme_default_init(disp, lv_color_hex(0x3DA5FF),
-                                  lv_color_hex(0xEF4D5A), true,
+    theme = lv_theme_default_init(disp, ui_theme_color(0x25C281),
+                                  ui_theme_color(0xEF4D5A), true,
                                   ui_font_for_text(theme_font_sample,
                                                    &lv_font_montserrat_16));
     if(theme) {
         lv_display_set_theme(disp, theme);
+    }
+    {
+        ui_font_object_entry_t *entry;
+
+        for(entry = ui_font_objects; entry; entry = entry->next) {
+            if(lv_obj_is_valid(entry->obj)) {
+                const lv_obj_class_t *obj_class = lv_obj_get_class(entry->obj);
+                const char *text = NULL;
+
+                if(obj_class == &lv_label_class) {
+                    text = lv_label_get_text(entry->obj);
+                } else if(obj_class == &lv_textarea_class) {
+                    text = lv_textarea_get_text(entry->obj);
+                }
+                lv_obj_set_style_text_font(
+                    entry->obj,
+                    ui_font_for_text(text, entry->source_font),
+                    entry->selector);
+            }
+        }
     }
 #else
     (void)disp;
@@ -335,6 +419,18 @@ const lv_font_t *ui_font_for_text(const char *text, const lv_font_t *fallback)
     }
 
     slot = ui_font_slot_scaled_for_fallback(fallback);
+    if(ui_theme_font_path("ui") &&
+       strcmp(ui_theme_font_path("ui"), ui_custom_font_loaded_path) == 0 &&
+       slot->custom_font) {
+        if(ui_i18n_is_japanese() && ui_fonts_ja_ready && slot->ja_font) {
+            slot->custom_font->fallback = slot->ja_font;
+        } else if(ui_i18n_is_chinese() && ui_fonts_sc_ready && slot->sc_font) {
+            slot->custom_font->fallback = slot->sc_font;
+        } else if(ui_fonts_ready && slot->font) {
+            slot->custom_font->fallback = slot->font;
+        }
+        return slot->custom_font;
+    }
     if(!ui_fonts_ready) {
         if(!(ui_i18n_is_chinese() && ui_fonts_sc_ready &&
              slot->sc_font && ui_text_has_cjk(text))) {
@@ -349,6 +445,67 @@ const lv_font_t *ui_font_for_text(const char *text, const lv_font_t *fallback)
         return slot->sc_font;
     }
     return slot->font ? slot->font : fallback;
+}
+
+static void ui_font_object_deleted_cb(lv_event_t *event)
+{
+    lv_obj_t *obj = lv_event_get_target(event);
+    ui_font_object_entry_t **entry = &ui_font_objects;
+
+    while(*entry) {
+        if((*entry)->obj == obj) {
+            ui_font_object_entry_t *removed = *entry;
+            *entry = removed->next;
+            free(removed);
+        } else {
+            entry = &(*entry)->next;
+        }
+    }
+}
+
+void ui_theme_set_text_font(lv_obj_t *obj, const lv_font_t *font,
+                            lv_style_selector_t selector)
+{
+    ui_font_object_entry_t *entry;
+    int index;
+
+    if(!obj || !font) {
+        return;
+    }
+    for(entry = ui_font_objects; entry; entry = entry->next) {
+        if(entry->obj == obj && entry->selector == selector) {
+            break;
+        }
+    }
+    if(!entry) {
+        entry = calloc(1, sizeof(*entry));
+        if(entry) {
+            entry->obj = obj;
+            entry->selector = selector;
+            entry->next = ui_font_objects;
+            ui_font_objects = entry;
+            lv_obj_add_event_cb(obj, ui_font_object_deleted_cb,
+                                LV_EVENT_DELETE, NULL);
+        }
+    }
+    if(entry) {
+        entry->source_font = ui_font_canonical_source(font);
+    }
+    index = ui_font_slot_index_for_fallback(font);
+    if(index >= 0 && index < (int)(sizeof(ui_font_slots) /
+                                   sizeof(ui_font_slots[0])) &&
+       ui_font_slots[index].fallback == font) {
+        const lv_obj_class_t *obj_class = lv_obj_get_class(obj);
+        const char *text = NULL;
+
+        if(obj_class == &lv_label_class) {
+            text = lv_label_get_text(obj);
+        } else if(obj_class == &lv_textarea_class) {
+            text = lv_textarea_get_text(obj);
+        }
+        font = ui_font_for_text(text, font);
+    }
+    lv_obj_set_style_text_font(obj, font, selector);
 }
 
 const char *ui_font_size_mode(void)
@@ -384,6 +541,7 @@ int ui_fonts_cjk_ready(void)
 
 static void ui_style_button(lv_obj_t *obj)
 {
+    ui_theme_set_opacity_role(obj, "control");
     lv_obj_set_style_bg_color(obj, lv_color_hex(0x222832), 0);
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(obj, lv_color_hex(0x2D3744), LV_STATE_PRESSED);
@@ -400,7 +558,7 @@ lv_obj_t *ui_label(lv_obj_t *parent, const char *text, const lv_font_t *font,
     const char *shown = ui_tr(text);
     lv_obj_t *obj = lv_label_create(parent);
     lv_label_set_text(obj, shown);
-    lv_obj_set_style_text_font(obj, ui_font_for_text(shown, font), 0);
+    ui_theme_set_text_font(obj, font, 0);
     lv_obj_set_style_text_color(obj, lv_color_hex(color), 0);
     lv_obj_set_style_text_letter_space(obj, 0, 0);
     return obj;
@@ -411,6 +569,7 @@ lv_obj_t *ui_panel(lv_obj_t *parent, int x, int y, int w, int h)
     lv_obj_t *obj = lv_obj_create(parent);
     int fit_w = ui_fit_width(parent, x, w);
 
+    ui_theme_set_opacity_role(obj, "panel");
     lv_obj_set_pos(obj, x, y);
     lv_obj_set_size(obj, fit_w, h);
     lv_obj_set_style_bg_color(obj, lv_color_hex(0x151B22), 0);

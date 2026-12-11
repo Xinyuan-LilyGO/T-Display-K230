@@ -259,13 +259,15 @@ const lv_image_dsc_t *ui_icon_asset_for_name_size(const char *name,
 
 const lv_image_dsc_t *ui_icon_skin_asset(int theme_index)
 {{
-    if(theme_index < 0 || theme_index >= {len(SKINS)}) theme_index = 0;
+    if(theme_index < 0) theme_index = 0;
+    if(theme_index >= {len(SKINS)}) theme_index = {len(SKINS) - 1};
     return skin_assets[theme_index];
 }}
 
 const lv_image_dsc_t *ui_icon_skin_outline_asset(int theme_index)
 {{
-    if(theme_index < 0 || theme_index >= {len(SKINS)}) theme_index = 0;
+    if(theme_index < 0) theme_index = 0;
+    if(theme_index >= {len(SKINS)}) theme_index = {len(SKINS) - 1};
     return skin_outline_assets[theme_index];
 }}
 '''

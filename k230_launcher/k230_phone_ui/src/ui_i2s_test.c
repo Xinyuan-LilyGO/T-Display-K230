@@ -1,3 +1,5 @@
+#include "ui_theme.h"
+
 #include "ui_i2s_test.h"
 
 #include "ui_audio.h"

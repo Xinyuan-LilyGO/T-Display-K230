@@ -1506,7 +1506,7 @@ static lv_obj_t *shade_slider_card_create(lv_obj_t *parent, const char *title,
     slider = lv_slider_create(card);
     lv_obj_set_pos(slider, 24, h - 42);
     lv_obj_set_size(slider, w - 48, 14);
-    lv_slider_set_range(slider, 0, 100);
+    lv_slider_set_range(slider, is_brightness ? 8 : 0, 100);
     lv_obj_set_style_bg_color(slider, lv_color_hex(0x2B3642), LV_PART_MAIN);
     lv_obj_set_style_bg_color(slider, lv_color_hex(0x25C281),
                               LV_PART_INDICATOR);
@@ -1552,6 +1552,9 @@ static void shade_skin_card_event_cb(lv_event_t *event)
         return;
     }
     ui_haptic_play_touch();
+    if(index == UI_THEME_CUSTOM) {
+        ui_theme_reload_custom();
+    }
     if(ui_theme_apply(index) == 0) {
         ui_prefs_set("ui.theme", ui_theme_id(index));
         shade_skin_picker_refresh();
@@ -1663,8 +1666,9 @@ static void shade_skin_picker_open(void)
                            &lv_font_montserrat_16, 0xF2F5F8);
         lv_obj_set_pos(name, 16, card_h - 44);
 
-        category = shade_label(card, i == 0 || i == 1 ?
-                               ui_tr("Dark") : ui_tr("Light"),
+        category = shade_label(card, i == UI_THEME_CUSTOM ? "custom.json" :
+                               (i == 0 || i == 1 ?
+                                ui_tr("Dark") : ui_tr("Light")),
                                &lv_font_montserrat_14, 0x8B98A8);
         lv_obj_align(category, LV_ALIGN_TOP_RIGHT, -16, card_h - 42);
     }
@@ -1869,6 +1873,10 @@ static void shade_refresh_controls(void)
         if(app_get_backlight_state(&value, &max_value) == 0 &&
            max_value > 0) {
             int percent = value * 100 / max_value;
+
+            if(percent < 8) {
+                percent = 8;
+            }
 
             if((int)lv_slider_get_value(brightness_slider) != percent) {
                 lv_slider_set_value(brightness_slider, percent, LV_ANIM_OFF);
