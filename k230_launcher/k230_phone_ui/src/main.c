@@ -42,6 +42,8 @@
 #include "ui_nrf52840_manager.h"
 #include "ui_power_manager.h"
 #include "ui_haptic.h"
+#include "ui_status_shade.h"
+#include "ui_status_model.h"
 #include "ui_build_info.h"
 
 #ifndef LV_SYMBOL_WIFI
@@ -311,6 +313,7 @@ static lv_obj_t *app_screen;
 static lv_obj_t *ui_stage_obj;
 static lv_obj_t *page_root;
 static lv_obj_t *status_bar_obj;
+static int status_bar_shade_overlay;
 static lv_obj_t *status_group_obj;
 static lv_obj_t *status_audio_item_obj;
 static lv_obj_t *status_audio_earphone_img;
@@ -340,6 +343,9 @@ static lv_obj_t *home_power_source_badge;
 static lv_obj_t *home_power_draw_badge;
 static lv_obj_t *home_eth_badge;
 static lv_obj_t *home_eth_badge_text_label;
+static lv_obj_t *home_summary_network_label;
+static lv_obj_t *home_summary_battery_label;
+static lv_obj_t *home_summary_notifications_label;
 static lv_obj_t *home_apps_scroll;
 static uint64_t home_telemetry_last_us;
 static lv_timer_t *home_telemetry_timer;
@@ -740,6 +746,7 @@ static void network_set_status_locked(const char *fmt, ...);
 static void *wifi_scan_thread_cb(void *arg);
 static void *wifi_connect_thread_cb(void *arg);
 static void update_home_telemetry_labels(int force);
+static void home_summary_refresh(void);
 static void request_fast_refresh(void);
 static void start_power_key_monitor(void);
 static void stop_power_key_monitor(void);
@@ -1038,7 +1045,7 @@ static void edge_back_raw_trace(uint32_t seq, int pressed, int32_t screen_x,
         reason = "suppress";
     } else if(!edge_back_enabled) {
         reason = "disabled";
-    } else if(current_page == PAGE_HOME) {
+    } else if(current_page == PAGE_HOME && !ui_status_shade_is_open()) {
         reason = "home";
     } else if(page_transition_active) {
         reason = "transition";
@@ -1537,8 +1544,28 @@ static void display_map_raw_touch(int32_t raw_x, int32_t raw_y, int32_t *screen_
 
 static void evdev_guarded_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
+    static int shade_blocked_last;
+
     if(evdev_original_read_cb) {
         evdev_original_read_cb(indev, data);
+    }
+    if(ui_status_shade_touch_blocked()) {
+        /* A claimed pull or a just-released one owns the touch sequence:
+         * swallow the press. On the first tick of the window, end any LVGL
+         * press that started on the page below with an out-of-range point so
+         * a drag/cancel never clicks through; keeping the point valid for
+         * the remaining ticks avoids LVGL warning spam on every refresh. */
+        if(data) {
+            if(!shade_blocked_last &&
+               data->state == LV_INDEV_STATE_PRESSED) {
+                data->point.x = -10000;
+                data->point.y = -10000;
+            }
+            data->state = LV_INDEV_STATE_RELEASED;
+        }
+        shade_blocked_last = 1;
+    } else {
+        shade_blocked_last = 0;
     }
     if(touch_input_blocked()) {
         uint64_t now = monotonic_us();
@@ -1606,7 +1633,17 @@ static void trace_raw_state(uint32_t seq, int pressed, int32_t raw_x, int32_t ra
         return;
     }
     app_note_user_activity();
-    edge_back_raw_trace(seq, pressed, screen_x, screen_y);
+    {
+        /* Feed the press to both gesture trackers so a corner-started swipe
+         * can still become edge-back; after the press the shade owns the
+         * sequence while it tracks/claims it. */
+        int shade_own = ui_status_shade_raw_touch(pressed, screen_x,
+                                                  screen_y);
+
+        if(pressed || !shade_own) {
+            edge_back_raw_trace(seq, pressed, screen_x, screen_y);
+        }
+    }
 }
 
 static void *touch_trace_thread_main(void *arg)
@@ -1809,6 +1846,26 @@ static void init_styles(void)
     lv_style_set_border_width(&style_icon, 0);
 
     styles_ready = 1;
+}
+
+/* Theme hook: shared styles are not per-object, so refresh them here after
+ * every theme apply. Per-object colors are handled by ui_theme tracking. */
+static void app_apply_theme_styles(int theme_index)
+{
+    (void)theme_index;
+
+    lv_style_set_bg_color(&style_panel, ui_theme_map_color(0x171B20, 0));
+    lv_style_set_border_color(&style_panel, ui_theme_map_color(0x2A3037, 2));
+    lv_style_set_text_color(&style_text_primary,
+                            ui_theme_map_color(0xF2F5F8, 1));
+    lv_style_set_text_color(&style_text_secondary,
+                            ui_theme_map_color(0x9AA4AF, 1));
+    lv_style_set_bg_color(&style_chip, ui_theme_map_color(0x222832, 0));
+    lv_style_set_bg_color(&style_button, ui_theme_map_color(0x222832, 0));
+    lv_style_set_border_color(&style_button,
+                              ui_theme_map_color(0x2A3037, 2));
+    lv_style_set_bg_color(&style_button_pressed,
+                          ui_theme_map_color(0x2D3744, 0));
 }
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font,
@@ -2560,6 +2617,7 @@ static void home_telemetry_timer_cb(lv_timer_t *timer)
         return;
     }
     update_home_telemetry_labels(0);
+    home_summary_refresh();
 }
 
 static int read_mem_totals(unsigned long *total_kb, unsigned long *avail_kb)
@@ -3426,6 +3484,63 @@ static int write_backlight_value(int value)
     fclose(fp);
     backlight_current_value = value;
     return 0;
+}
+
+int app_get_backlight_state(int *value, int *max_value)
+{
+    if(find_backlight_device() != 0) {
+        return -1;
+    }
+    if(value) {
+        *value = backlight_current_value;
+    }
+    if(max_value) {
+        *max_value = backlight_max_value;
+    }
+    return 0;
+}
+
+int app_get_battery_soc_cached(int *soc)
+{
+    int cache_valid;
+    int available;
+    int value;
+
+    pthread_mutex_lock(&status_hw_lock);
+    cache_valid = status_battery_cache_valid;
+    available = status_battery_available_cache;
+    value = status_battery_soc_cache;
+    pthread_mutex_unlock(&status_hw_lock);
+
+    if(!cache_valid || !available || value < 0 || value > 100) {
+        return -1;
+    }
+    if(soc) {
+        *soc = value;
+    }
+    return 0;
+}
+
+void app_set_backlight_value(int percent)
+{
+    char pref_value[24];
+    int value;
+
+    if(find_backlight_device() != 0 || backlight_max_value <= 0) {
+        return;
+    }
+    if(percent < 0) {
+        percent = 0;
+    }
+    if(percent > 100) {
+        percent = 100;
+    }
+    value = backlight_max_value * percent / 100;
+    if(write_backlight_value(value) == 0) {
+        snprintf(pref_value, sizeof(pref_value), "%d",
+                 backlight_current_value);
+        ui_prefs_set(DISPLAY_BRIGHTNESS_PREF_KEY, pref_value);
+    }
 }
 
 static void apply_display_brightness_pref(void)
@@ -4659,6 +4774,9 @@ static int camera_gallery_handle_back(void)
 
 static void nav_back(void)
 {
+    if(ui_status_shade_handle_back()) {
+        return;
+    }
     if(current_page == PAGE_NRF52840_DFU && ui_nrf52840_dfu_is_running()) {
         return;
     }
@@ -5089,8 +5207,9 @@ static void edge_back_consume_raw_pending(void)
     pending_y = edge_back_raw_pending_y;
     edge_back_raw_pending = 0;
     pthread_mutex_unlock(&edge_back_raw_state_lock);
-    if(!edge_back_enabled || current_page == PAGE_HOME || page_transition_active ||
-       pending_page != (int)current_page) {
+    if(!edge_back_enabled || page_transition_active ||
+       pending_page != (int)current_page ||
+       (current_page == PAGE_HOME && !ui_status_shade_is_open())) {
         edge_back_log("RAW_MAIN_SKIP enabled=%d current=%s pending_page=%d transition=%d",
                       edge_back_enabled, page_name(current_page), pending_page,
                       page_transition_active);
@@ -5476,6 +5595,10 @@ static void app_event_cb(lv_event_t *event)
 static void back_event_cb(lv_event_t *event)
 {
     (void)event;
+    if(ui_status_shade_handle_back()) {
+        trace_ui_action("LVGL_CLICKED_BACK_STATUS_SHADE", current_page);
+        return;
+    }
     if(ui_input_handle_back()) {
         trace_ui_action("LVGL_CLICKED_BACK_INPUT", current_page);
         return;
@@ -5532,6 +5655,10 @@ void app_nav_to_settings_page(page_id_t page)
 
 void app_nav_back(void)
 {
+    if(ui_status_shade_handle_back()) {
+        trace_ui_action("APP_BACK_STATUS_SHADE", current_page);
+        return;
+    }
     if(ui_input_handle_back()) {
         trace_ui_action("APP_BACK_INPUT", current_page);
         return;
@@ -5575,26 +5702,19 @@ static lv_obj_t *chip(lv_obj_t *parent, const char *text, uint32_t color)
 }
 
 static lv_obj_t *status_icon_item(lv_obj_t *parent, const char *symbol,
-                                  page_id_t page, uint32_t color,
-                                  lv_obj_t **label_out)
+                                  uint32_t color, lv_obj_t **label_out)
 {
     lv_obj_t *item = lv_obj_create(parent);
 
     lv_obj_set_size(item, STATUS_BAR_ITEM_W, STATUS_BAR_ITEM_H);
     lv_obj_set_style_bg_opa(item, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_bg_color(item, lv_color_hex(0x253040), LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(item, LV_OPA_40, LV_STATE_PRESSED);
     lv_obj_set_style_radius(item, 10, 0);
     lv_obj_set_style_border_width(item, 0, 0);
     lv_obj_set_style_pad_all(item, 0, 0);
     lv_obj_clear_flag(item, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(item, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(item, app_event_cb, LV_EVENT_CLICKED,
-                        (void *)(intptr_t)page);
 
     lv_obj_t *icon = label(item, symbol, &lv_font_montserrat_18, color);
     lv_obj_center(icon);
-    make_click_forwarder(icon);
     if(label_out) {
         *label_out = icon;
     }
@@ -5631,7 +5751,6 @@ static lv_obj_t *status_audio_png_image(lv_obj_t *parent, const char *path)
     lv_image_set_scale(img, (STATUS_BAR_AUDIO_ICON_PX * 256) / 96);
     lv_obj_center(img);
     lv_obj_clear_flag(img, LV_OBJ_FLAG_SCROLLABLE);
-    make_click_forwarder(img);
     return img;
 }
 
@@ -5641,15 +5760,10 @@ static lv_obj_t *status_audio_item(lv_obj_t *parent)
 
     lv_obj_set_size(item, STATUS_BAR_AUDIO_W, STATUS_BAR_ITEM_H);
     lv_obj_set_style_bg_opa(item, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_bg_color(item, lv_color_hex(0x253040), LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(item, LV_OPA_40, LV_STATE_PRESSED);
     lv_obj_set_style_radius(item, 10, 0);
     lv_obj_set_style_border_width(item, 0, 0);
     lv_obj_set_style_pad_all(item, 0, 0);
     lv_obj_clear_flag(item, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(item, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(item, app_event_cb, LV_EVENT_CLICKED,
-                        (void *)(intptr_t)PAGE_AUDIO_SETTINGS);
 
     status_audio_earphone_img =
         status_audio_png_image(item, STATUS_AUDIO_EARPHONE_ICON);
@@ -5671,15 +5785,10 @@ static lv_obj_t *status_lte_item(lv_obj_t *parent)
 
     lv_obj_set_size(item, STATUS_BAR_LTE_W, STATUS_BAR_ITEM_H);
     lv_obj_set_style_bg_opa(item, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_bg_color(item, lv_color_hex(0x253040), LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(item, LV_OPA_40, LV_STATE_PRESSED);
     lv_obj_set_style_radius(item, 10, 0);
     lv_obj_set_style_border_width(item, 0, 0);
     lv_obj_set_style_pad_all(item, 0, 0);
     lv_obj_clear_flag(item, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(item, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(item, app_event_cb, LV_EVENT_CLICKED,
-                        (void *)(intptr_t)PAGE_CELLULAR);
 
     for(int i = 0; i < 4; i++) {
         lv_obj_t *bar = lv_obj_create(item);
@@ -5693,12 +5802,10 @@ static lv_obj_t *status_lte_item(lv_obj_t *parent)
         lv_obj_set_style_bg_color(bar, lv_color_hex(0x36404A), 0);
         lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
         lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
-        make_click_forwarder(bar);
     }
     status_lte_x_label = label(item, "x", &lv_font_montserrat_14, 0x8B949E);
     lv_obj_align(status_lte_x_label, LV_ALIGN_RIGHT_MID, -1, 1);
     lv_obj_add_flag(status_lte_x_label, LV_OBJ_FLAG_HIDDEN);
-    make_click_forwarder(status_lte_x_label);
 
     return item;
 }
@@ -5709,15 +5816,10 @@ static lv_obj_t *status_battery_item(lv_obj_t *parent)
 
     lv_obj_set_size(item, STATUS_BAR_BATTERY_W, STATUS_BAR_ITEM_H);
     lv_obj_set_style_bg_opa(item, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_bg_color(item, lv_color_hex(0x253040), LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(item, LV_OPA_40, LV_STATE_PRESSED);
     lv_obj_set_style_radius(item, 10, 0);
     lv_obj_set_style_border_width(item, 0, 0);
     lv_obj_set_style_pad_all(item, 0, 0);
     lv_obj_clear_flag(item, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(item, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(item, app_event_cb, LV_EVENT_CLICKED,
-                        (void *)(intptr_t)PAGE_BATTERY);
 
     status_battery_shell_obj = lv_obj_create(item);
     lv_obj_set_pos(status_battery_shell_obj, 4, 9);
@@ -5729,7 +5831,6 @@ static lv_obj_t *status_battery_item(lv_obj_t *parent)
     lv_obj_set_style_radius(status_battery_shell_obj, 3, 0);
     lv_obj_set_style_pad_all(status_battery_shell_obj, 0, 0);
     lv_obj_clear_flag(status_battery_shell_obj, LV_OBJ_FLAG_SCROLLABLE);
-    make_click_forwarder(status_battery_shell_obj);
 
     status_battery_fill_obj = lv_obj_create(status_battery_shell_obj);
     lv_obj_set_pos(status_battery_fill_obj, 2, 2);
@@ -5741,7 +5842,6 @@ static lv_obj_t *status_battery_item(lv_obj_t *parent)
     lv_obj_set_style_radius(status_battery_fill_obj, 1, 0);
     lv_obj_set_style_pad_all(status_battery_fill_obj, 0, 0);
     lv_obj_clear_flag(status_battery_fill_obj, LV_OBJ_FLAG_SCROLLABLE);
-    make_click_forwarder(status_battery_fill_obj);
 
     status_battery_tip_obj = lv_obj_create(item);
     lv_obj_set_pos(status_battery_tip_obj, 29, 12);
@@ -5753,7 +5853,6 @@ static lv_obj_t *status_battery_item(lv_obj_t *parent)
     lv_obj_set_style_radius(status_battery_tip_obj, 1, 0);
     lv_obj_set_style_pad_all(status_battery_tip_obj, 0, 0);
     lv_obj_clear_flag(status_battery_tip_obj, LV_OBJ_FLAG_SCROLLABLE);
-    make_click_forwarder(status_battery_tip_obj);
 
     status_battery_percent_label = label(item, "--", &lv_font_montserrat_12,
                                          0x8B949E);
@@ -5762,7 +5861,6 @@ static lv_obj_t *status_battery_item(lv_obj_t *parent)
     lv_label_set_long_mode(status_battery_percent_label, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_align(status_battery_percent_label,
                                 LV_TEXT_ALIGN_RIGHT, 0);
-    make_click_forwarder(status_battery_percent_label);
     return item;
 }
 
@@ -6138,6 +6236,20 @@ static void status_bar_relayout(void)
     }
 }
 
+void app_set_status_bar_shade_overlay(int active)
+{
+    status_bar_shade_overlay = active ? 1 : 0;
+    if(!status_bar_obj || !lv_obj_is_valid(status_bar_obj)) {
+        return;
+    }
+    if(status_bar_shade_overlay || current_page == PAGE_DISPLAY_TEST) {
+        lv_obj_add_flag(status_bar_obj, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_clear_flag(status_bar_obj, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(status_bar_obj);
+    }
+}
+
 static void create_status_bar(lv_obj_t *scr)
 {
     const int status_group_w = status_group_width_current();
@@ -6171,13 +6283,13 @@ static void create_status_bar(lv_obj_t *scr)
     lv_obj_align(status_group_obj, LV_ALIGN_RIGHT_MID,
                  -STATUS_BAR_SAFE_SIDE, 0);
 
-    status_icon_item(status_group_obj, LV_SYMBOL_GPS, PAGE_CELLULAR,
+    status_icon_item(status_group_obj, LV_SYMBOL_GPS,
                      0x8B949E, &status_location_label);
     status_lte_item(status_group_obj);
     status_wifi_item_obj = status_icon_item(status_group_obj, LV_SYMBOL_WIFI,
-                                            PAGE_WIFI, 0x8B949E,
+                                            0x8B949E,
                                             &status_wifi_label);
-    status_icon_item(status_group_obj, LV_SYMBOL_BLUETOOTH, PAGE_BLE,
+    status_icon_item(status_group_obj, LV_SYMBOL_BLUETOOTH,
                      0x8B949E, &status_ble_label);
     status_battery_item(status_group_obj);
 
@@ -6372,17 +6484,17 @@ static lv_obj_t *home_status_row(lv_obj_t *parent, int y, int w,
     lv_obj_t *row = lv_obj_create(parent);
     int row_x = 18;
     int row_w = w - row_x;
-    int badge_size = 38;
+    int badge_size = 30;
     if(row_w < 240) {
         row_x = 12;
         row_w = w - row_x;
     }
     lv_obj_add_style(row, &style_button, 0);
     lv_obj_set_pos(row, row_x, y);
-    lv_obj_set_size(row, row_w, 72);
+    lv_obj_set_size(row, row_w, 54);
     lv_obj_set_style_bg_color(row, lv_color_hex(0x121923), 0);
     lv_obj_set_style_border_color(row, lv_color_hex(0x263442), 0);
-    lv_obj_set_style_pad_all(row, 8, 0);
+    lv_obj_set_style_pad_all(row, 6, 0);
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *badge = lv_obj_create(row);
@@ -6394,18 +6506,18 @@ static lv_obj_t *home_status_row(lv_obj_t *parent, int y, int w,
     lv_obj_set_style_border_width(badge, 0, 0);
     lv_obj_clear_flag(badge, LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t *badge_text = label(badge, symbol, &lv_font_montserrat_14, 0xFFFFFF);
+    lv_obj_t *badge_text = label(badge, symbol, &lv_font_montserrat_12, 0xFFFFFF);
     lv_obj_center(badge_text);
 
-    lv_obj_t *name = label(row, title, &lv_font_montserrat_14, 0x9AA4AF);
+    lv_obj_t *name = label(row, title, &lv_font_montserrat_12, 0x9AA4AF);
     lv_obj_set_width(name, row_w - 64);
     lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
-    lv_obj_align(name, LV_ALIGN_TOP_LEFT, 52, 8);
+    lv_obj_align(name, LV_ALIGN_TOP_LEFT, 42, 4);
 
-    lv_obj_t *state = label(row, value, &lv_font_montserrat_18, value_color);
+    lv_obj_t *state = label(row, value, &lv_font_montserrat_16, value_color);
     lv_obj_set_width(state, row_w - 64);
     lv_label_set_long_mode(state, LV_LABEL_LONG_DOT);
-    lv_obj_align(state, LV_ALIGN_TOP_LEFT, 52, 36);
+    lv_obj_align(state, LV_ALIGN_TOP_LEFT, 42, 22);
     if(title_label_out) {
         *title_label_out = name;
     }
@@ -6420,6 +6532,145 @@ static lv_obj_t *home_status_row(lv_obj_t *parent, int y, int w,
     }
 
     return row;
+}
+
+static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
+                                int h, int include_network)
+{
+    lv_obj_t *card = lv_obj_create(parent);
+    int inner_w = w - 16;
+    int row_h = include_network ? 19 : 25;
+    int line_y = include_network ? 2 : 5;
+
+    home_summary_network_label = NULL;
+    home_summary_battery_label = NULL;
+    home_summary_notifications_label = NULL;
+    lv_obj_set_pos(card, x, y);
+    lv_obj_set_size(card, w, h);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x121923), 0);
+    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(card, lv_color_hex(0x263442), 0);
+    lv_obj_set_style_border_width(card, 1, 0);
+    lv_obj_set_style_radius(card, 8, 0);
+    lv_obj_set_style_pad_all(card, 8, 0);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+
+    if(include_network) {
+        home_summary_network_label = label(card, "Network: --",
+                                            &lv_font_montserrat_14, 0x9AA4AF);
+        lv_obj_set_width(home_summary_network_label, inner_w);
+        lv_label_set_long_mode(home_summary_network_label, LV_LABEL_LONG_DOT);
+        lv_obj_align(home_summary_network_label, LV_ALIGN_TOP_LEFT, 0, line_y);
+        line_y += row_h;
+    }
+
+    home_summary_battery_label = label(card, "Battery: checking",
+                                        &lv_font_montserrat_14, 0x9AA4AF);
+    lv_obj_set_width(home_summary_battery_label, inner_w);
+    lv_label_set_long_mode(home_summary_battery_label, LV_LABEL_LONG_DOT);
+    lv_obj_align(home_summary_battery_label, LV_ALIGN_TOP_LEFT, 0, line_y);
+    line_y += row_h;
+
+    home_summary_notifications_label = label(card, "No new notifications",
+                                               &lv_font_montserrat_14,
+                                               0x9AA4AF);
+    lv_obj_set_width(home_summary_notifications_label, inner_w);
+    lv_label_set_long_mode(home_summary_notifications_label,
+                           LV_LABEL_LONG_DOT);
+    lv_obj_align(home_summary_notifications_label, LV_ALIGN_TOP_LEFT, 0,
+                 line_y);
+}
+
+static void home_summary_refresh(void)
+{
+    char network_title[32];
+    char network_value[64];
+    char network_text[112];
+    char battery_text[48];
+    char notification_text[512];
+    uint32_t network_color;
+    int cache_valid;
+    int battery_available;
+    int battery_soc;
+    int charging;
+    ui_notification_t notifications[UI_NOTIFICATION_CAPACITY];
+    size_t notification_count;
+    size_t latest_unread = UI_NOTIFICATION_CAPACITY;
+    unsigned unread = 0;
+
+    if(!home_summary_network_label && !home_summary_battery_label &&
+       !home_summary_notifications_label) {
+        return;
+    }
+
+    pthread_mutex_lock(&home_telemetry_lock);
+    snprintf(network_title, sizeof(network_title), "%s", home_eth_title_cache);
+    snprintf(network_value, sizeof(network_value), "%s", home_eth_cache);
+    network_color = home_eth_cache_color;
+    pthread_mutex_unlock(&home_telemetry_lock);
+    snprintf(network_text, sizeof(network_text), "%s: %s",
+             network_title, network_value);
+
+    pthread_mutex_lock(&status_hw_lock);
+    cache_valid = status_battery_cache_valid;
+    battery_available = status_battery_available_cache;
+    battery_soc = status_battery_soc_cache;
+    charging = status_battery_charging_cache;
+    pthread_mutex_unlock(&status_hw_lock);
+    if(!cache_valid) {
+        snprintf(battery_text, sizeof(battery_text), "Battery: checking");
+    } else if(!battery_available || battery_soc < 0 || battery_soc > 100) {
+        snprintf(battery_text, sizeof(battery_text), "Battery: unavailable");
+    } else {
+        snprintf(battery_text, sizeof(battery_text), charging ?
+                 "Battery: %d%% · charging" : "Battery: %d%%", battery_soc);
+    }
+
+    notification_count = ui_notification_snapshot(notifications,
+                                                   UI_NOTIFICATION_CAPACITY,
+                                                   NULL);
+    for(size_t i = 0; i < notification_count; ++i) {
+        if(notifications[i].unread) {
+            unread++;
+            if(latest_unread == UI_NOTIFICATION_CAPACITY) {
+                latest_unread = i;
+            }
+        }
+    }
+    if(unread > 0 && latest_unread < notification_count) {
+        snprintf(notification_text, sizeof(notification_text),
+                 "%u new · %s: %s", unread,
+                 notifications[latest_unread].source,
+                 notifications[latest_unread].text);
+    } else {
+        snprintf(notification_text, sizeof(notification_text),
+                 "No new notifications");
+    }
+
+    if(home_summary_network_label &&
+       lv_obj_is_valid(home_summary_network_label)) {
+        lv_label_set_text(home_summary_network_label, network_text);
+        lv_obj_set_style_text_color(home_summary_network_label,
+                                    lv_color_hex(network_color), 0);
+    }
+    if(home_summary_battery_label &&
+       lv_obj_is_valid(home_summary_battery_label)) {
+        lv_label_set_text(home_summary_battery_label, battery_text);
+        lv_obj_set_style_text_color(home_summary_battery_label,
+                                    lv_color_hex(!cache_valid ||
+                                                 !battery_available ?
+                                                 0x9AA4AF :
+                                                 (battery_soc <= 15 ?
+                                                  0xEF4D5A : 0x25C281)), 0);
+    }
+    if(home_summary_notifications_label &&
+       lv_obj_is_valid(home_summary_notifications_label)) {
+        lv_label_set_text(home_summary_notifications_label,
+                          notification_text);
+        lv_obj_set_style_text_color(home_summary_notifications_label,
+                                    lv_color_hex(unread ? 0xF5A524 :
+                                                 0x9AA4AF), 0);
+    }
 }
 
 static void create_home(lv_obj_t *scr)
@@ -6451,6 +6702,9 @@ static void create_home(lv_obj_t *scr)
     home_power_draw_badge = NULL;
     home_eth_badge = NULL;
     home_eth_badge_text_label = NULL;
+    home_summary_network_label = NULL;
+    home_summary_battery_label = NULL;
+    home_summary_notifications_label = NULL;
     pthread_mutex_lock(&home_telemetry_lock);
     snprintf(temp_text, sizeof(temp_text), "%s", home_temp_cache);
     snprintf(power_source_text, sizeof(power_source_text), "%s",
@@ -6524,6 +6778,11 @@ static void create_home(lv_obj_t *scr)
             lv_obj_set_style_shadow_opa(dash, LV_OPA_20, 0);
             lv_obj_set_style_shadow_color(dash, lv_color_hex(0x25C281), 0);
             lv_obj_set_style_pad_all(dash, 14, 0);
+            if(body_h < 410) {
+                lv_obj_add_flag(dash, LV_OBJ_FLAG_SCROLLABLE);
+                lv_obj_set_scroll_dir(dash, LV_DIR_VER);
+                lv_obj_set_scrollbar_mode(dash, LV_SCROLLBAR_MODE_OFF);
+            }
 
             lv_obj_t *accent = lv_obj_create(dash);
             lv_obj_set_pos(accent, 0, 0);
@@ -6541,29 +6800,32 @@ static void create_home(lv_obj_t *scr)
                                    0xF2F5F8);
             lv_obj_set_width(name, left_w - 52);
             lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
-            lv_obj_align(name, LV_ALIGN_TOP_LEFT, 20, 10);
+            lv_obj_align(name, LV_ALIGN_TOP_LEFT, 20, 8);
 
             date_label = label(dash, "--", &lv_font_montserrat_16, 0x9AA4AF);
             lv_obj_set_width(date_label, left_w - 52);
             lv_label_set_long_mode(date_label, LV_LABEL_LONG_DOT);
-            lv_obj_align(date_label, LV_ALIGN_TOP_LEFT, 20, 44);
+            lv_obj_align(date_label, LV_ALIGN_TOP_LEFT, 20, 38);
+
+            home_summary_create(dash, 8, 70, left_w - 36, 76, 1);
 
             card_w = left_w - 34;
-            home_status_row(dash, 88, card_w, eth_symbol, eth_title,
+            home_status_row(dash, 154, card_w, eth_symbol, eth_title,
                             eth_text, eth_color, &home_eth_title_label,
                             &home_eth_value_label, &home_eth_badge,
                             &home_eth_badge_text_label);
-            home_status_row(dash, 166, card_w, "TMP", "K230 Thermal",
+            home_status_row(dash, 212, card_w, "TMP", "K230 Thermal",
                             temp_text, temp_color, NULL,
                             &home_temp_value_label, &home_temp_badge, NULL);
-            home_status_row(dash, 244, card_w, "PWR", "Power Source",
+            home_status_row(dash, 270, card_w, "PWR", "Power Source",
                             power_source_text, source_color, NULL,
                             &home_power_source_value_label,
                             &home_power_source_badge, NULL);
-            home_status_row(dash, 322, card_w, "ENE", "Energy",
+            home_status_row(dash, 328, card_w, "ENE", "Energy",
                             power_draw_text, draw_color, NULL,
                             &home_power_draw_value_label,
                             &home_power_draw_badge, NULL);
+            home_summary_refresh();
         } else {
             home_time_label = NULL;
             date_label = NULL;
@@ -6647,9 +6909,20 @@ static void create_home(lv_obj_t *scr)
     lv_label_set_long_mode(power_note, LV_LABEL_LONG_DOT);
     lv_obj_align(power_note, LV_ALIGN_BOTTOM_LEFT, 0, -12);
 
-    lv_obj_t *apps = scroll_region(scr, 24, 424, 520, logical_h - 448);
-    create_home_app_grid(apps, 4, 118, 106, 12, 6);
-    home_apply_scroll_restore(apps);
+    {
+        int summary_x = 24;
+        int summary_y = 410;
+        int summary_w = ui_fit_width(scr, summary_x, 520);
+        int apps_y = 500;
+        int apps_h = logical_h - apps_y - 24;
+
+        home_summary_create(scr, summary_x, summary_y, summary_w, 76, 0);
+        home_summary_refresh();
+        lv_obj_t *apps = scroll_region(scr, 24, apps_y,
+                                       logical_w - 48, apps_h);
+        create_home_app_grid(apps, 4, 118, 106, 12, 6);
+        home_apply_scroll_restore(apps);
+    }
 
     update_time_labels(NULL);
     home_telemetry_timer = lv_timer_create(home_telemetry_timer_cb, 3000, NULL);
@@ -13107,6 +13380,9 @@ static void cleanup_page_state(void)
     home_power_draw_badge = NULL;
     home_eth_badge = NULL;
     home_eth_badge_text_label = NULL;
+    home_summary_network_label = NULL;
+    home_summary_battery_label = NULL;
+    home_summary_notifications_label = NULL;
     home_apps_scroll = NULL;
     home_telemetry_last_us = 0;
     touch_area = NULL;
@@ -14187,6 +14463,7 @@ static void screenshot_async_cb(void *user_data)
                                      sizeof(error)) == 0) {
         shown_path = strncmp(path, "/root/", 6) == 0 ? path + 6 : path;
         screenshot_show_toast("Screenshot saved", shown_path, 0x25C281);
+        ui_status_shade_note_screenshot(1, shown_path);
         touch_trace_log("SCREENSHOT_SAVED path=%s", path);
     } else {
         screenshot_show_toast("Screenshot failed", error[0] ? error : "Unknown",
@@ -14280,6 +14557,7 @@ static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
     }
     current_page = page;
     set_launcher_chrome(page);
+    ui_status_shade_force_close();
 
     scr = page_root;
 
@@ -14629,6 +14907,8 @@ int main(void)
 #endif
     ui_fonts_init();
     ui_i18n_init();
+    ui_theme_init();
+    ui_status_shade_init();
     ui_time_settings_apply_startup();
     ui_nrf52840_manager_startup();
     ui_hardware_startup();
@@ -14643,6 +14923,8 @@ int main(void)
     ui_cellular_startup();
     ui_ethernet_apply_startup();
     init_styles();
+    ui_theme_set_global_style_hook(app_apply_theme_styles);
+    app_apply_theme_styles(ui_theme_current());
     load_runtime_display_orientation();
     page_transition_load_pref();
     edge_back_load_pref();
@@ -14759,6 +15041,7 @@ int main(void)
 
         edge_back_update_raw_hint();
         edge_back_consume_raw_pending();
+        ui_status_shade_poll();
         low_battery_shutdown_visual_poll();
         power_key_shutdown_visual_poll();
         display_idle_poll();
@@ -14808,6 +15091,7 @@ int main(void)
     }
 
     stop_power_key_monitor();
+    ui_status_shade_shutdown();
     ui_hardware_set_screen_toggle_cb(NULL, NULL);
     ui_power_manager_shutdown();
     touch_trace_running = 0;

@@ -7,6 +7,8 @@
 extern "C" {
 #endif
 
+int ui_wifi_quick_set(int enabled);
+int ui_wifi_quick_state(int *busy);
 void ui_wifi_create(lv_obj_t *scr);
 void ui_wifi_cleanup(void);
 void ui_wifi_autoconnect_start(void);

@@ -3784,3 +3784,27 @@ void ui_audio_cleanup(void)
     memset(notification_row, 0, sizeof(notification_row));
     memset(notification_row_meta, 0, sizeof(notification_row_meta));
 }
+
+int ui_audio_quick_set_volume(int value)
+{
+    char cmd[192];
+
+    value = audio_clamp_volume(value);
+    snprintf(cmd, sizeof(cmd),
+             "amixer -q cset numid=1 %d >/dev/null 2>&1 && "
+             "amixer -q cset numid=5 %d >/dev/null 2>&1", value, value);
+    if(ui_shell_exit_code(system(cmd)) != 0) {
+        return -1;
+    }
+    audio_volume = value;
+    audio_volume_loaded = 1;
+    audio_save_volume();
+    return 0;
+}
+
+void ui_audio_quick_sync_volume(int value)
+{
+    audio_volume = audio_clamp_volume(value);
+    audio_volume_loaded = 1;
+    audio_update_volume_widgets();
+}

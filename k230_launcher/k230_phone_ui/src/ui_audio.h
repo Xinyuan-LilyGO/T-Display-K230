@@ -19,6 +19,8 @@ int ui_audio_get_volume_value(void);
 int ui_audio_get_volume_max(void);
 void ui_audio_set_volume_value(int value, int force);
 void ui_audio_play_notification(void);
+int ui_audio_quick_set_volume(int value);
+void ui_audio_quick_sync_volume(int value);
 
 #ifdef __cplusplus
 }

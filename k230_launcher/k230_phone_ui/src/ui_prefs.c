@@ -6,6 +6,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <pthread.h>
+static pthread_mutex_t prefs_lock = PTHREAD_MUTEX_INITIALIZER;
 
 #define UI_PREFS_MAX_ITEMS 256
 #define UI_PREFS_KEY_MAX 64
@@ -156,7 +158,7 @@ static int prefs_save(const ui_pref_item_t *items, int count)
     return 0;
 }
 
-int ui_prefs_get(const char *key, char *value, size_t value_len,
+static int prefs_get_unlocked(const char *key, char *value, size_t value_len,
                  const char *fallback)
 {
     ui_pref_item_t items[UI_PREFS_MAX_ITEMS];
@@ -178,7 +180,7 @@ int ui_prefs_get(const char *key, char *value, size_t value_len,
     return -1;
 }
 
-int ui_prefs_set(const char *key, const char *value)
+static int prefs_set_unlocked(const char *key, const char *value)
 {
     ui_pref_item_t items[UI_PREFS_MAX_ITEMS];
     int count;
@@ -203,4 +205,25 @@ int ui_prefs_set(const char *key, const char *value)
     prefs_copy(items[count].value, sizeof(items[count].value), value);
     count++;
     return prefs_save(items, count);
+}
+
+int ui_prefs_get(const char *key, char *value, size_t len,
+                 const char *fallback)
+{
+    int rc;
+
+    pthread_mutex_lock(&prefs_lock);
+    rc = prefs_get_unlocked(key, value, len, fallback);
+    pthread_mutex_unlock(&prefs_lock);
+    return rc;
+}
+
+int ui_prefs_set(const char *key, const char *value)
+{
+    int rc;
+
+    pthread_mutex_lock(&prefs_lock);
+    rc = prefs_set_unlocked(key, value);
+    pthread_mutex_unlock(&prefs_lock);
+    return rc;
 }

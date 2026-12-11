@@ -2,6 +2,7 @@
 
 #include "ui_i18n.h"
 #include "ui_meshtastic.h"
+#include "ui_status_shade.h"
 #include "ui_nrf52840_manager.h"
 #include "ui_prefs.h"
 
@@ -2336,6 +2337,11 @@ static void ble_refresh_ui(void)
         app_set_ble_status(!scan_enabled ? "offline" :
                            (connected ? "connected" :
                             (ready ? "ready" : "offline")));
+        ui_status_shade_note_ble_state(
+            !scan_enabled ? "offline" :
+            (connected ? "connected" :
+             (ready ? "ready" : "offline")),
+            connected ? connected_name : "");
     }
 
     if(ble_state_label) {
@@ -2781,4 +2787,49 @@ void ui_ble_create(lv_obj_t *scr)
     if(ble_custom_mode_enabled()) {
         ble_start_worker(ble_scan_thread_cb, NULL);
     }
+}
+
+int ui_ble_quick_state(void)
+{
+    pthread_mutex_lock(&ble_lock);ble_load_prefs_locked();
+    int enabled=ble_scan_enabled;pthread_mutex_unlock(&ble_lock);return enabled;
+}
+int ui_ble_quick_set(int enabled)
+{
+    if(ui_nrf52840_request(NRF52840_OWNER_BLE_CONNECT,120) != 0) {
+        errno=EBUSY;return -1;
+    }
+    int fd=ble_nrf_open(),rc=-1;
+    if(fd>=0) {
+        if(ble_nrf_write_cmd(fd,enabled?"AT+MESHADV=ON":"AT+MESHADV=OFF")==0)
+            rc=ble_nrf_wait_ok(fd,1800000ULL);
+        if(rc==0 && !enabled) {
+            rc=ble_nrf_write_cmd(fd,"AT+DISC");
+            if(rc==0) rc=ble_nrf_wait_ok(fd,1800000ULL);
+        }
+        close(fd);
+    }
+    if(rc==0) {
+        pthread_mutex_lock(&ble_lock);ble_load_prefs_locked();
+        ble_scan_enabled=!!enabled;
+        pthread_mutex_unlock(&ble_lock);
+        ble_save_enabled(enabled);
+        ui_nrf52840_switch_mode(enabled?NRF52840_MODE_MESHTASTIC:NRF52840_MODE_OFF);
+        app_set_ble_status(enabled?"ready":"offline");
+    }
+    ui_nrf52840_release(NRF52840_OWNER_BLE_CONNECT);
+    if(rc) errno=EIO;
+    return rc;
+}
+
+int ui_ble_quick_present(void)
+{
+    int present;
+
+    ble_update_adapter_cache();
+    pthread_mutex_lock(&ble_lock);
+    present = ble_adapter_present ||
+              (ble_backend == BLE_BACKEND_NRF_AT && ble_adapter_ready);
+    pthread_mutex_unlock(&ble_lock);
+    return present;
 }

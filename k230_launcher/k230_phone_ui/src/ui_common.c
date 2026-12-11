@@ -29,12 +29,14 @@ typedef struct {
     uint32_t size;
     lv_font_t *font;
     lv_font_t *ja_font;
+    lv_font_t *sc_font;
     lv_font_t *emoji_font;
 } ui_font_slot_t;
 
 static int ui_fonts_started;
 static int ui_fonts_ready;
 static int ui_fonts_ja_ready;
+static int ui_fonts_sc_ready;
 static int ui_fonts_emoji_ready;
 static int ui_font_size_loaded;
 static int ui_font_size_delta;
@@ -47,17 +49,17 @@ static int ui_network_route_last_wifi_ip;
 static uint64_t ui_network_eth_dhcp_last_us;
 
 static ui_font_slot_t ui_font_slots[] = {
-    { &lv_font_montserrat_12, 12, NULL, NULL },
-    { &lv_font_montserrat_14, 14, NULL, NULL },
-    { &lv_font_montserrat_16, 16, NULL, NULL },
-    { &lv_font_montserrat_18, 18, NULL, NULL },
-    { &lv_font_montserrat_20, 20, NULL, NULL },
-    { &lv_font_montserrat_22, 22, NULL, NULL },
-    { &lv_font_montserrat_24, 24, NULL, NULL },
-    { &lv_font_montserrat_26, 26, NULL, NULL },
-    { &lv_font_montserrat_28, 28, NULL, NULL },
-    { &lv_font_montserrat_32, 32, NULL, NULL },
-    { &lv_font_montserrat_48, 48, NULL, NULL },
+    { &lv_font_montserrat_12, 12, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_14, 14, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_16, 16, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_18, 18, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_20, 20, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_22, 22, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_24, 24, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_26, 26, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_28, 28, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_32, 32, NULL, NULL, NULL, NULL },
+    { &lv_font_montserrat_48, 48, NULL, NULL, NULL, NULL },
 };
 
 static int ui_text_is_symbol(const char *text)
@@ -76,6 +78,54 @@ static int ui_text_is_symbol(const char *text)
 
     if(len >= 3U && s[0] == 0xE2 && s[1] == 0x80 && s[2] == 0xA2) {
         return 1;
+    }
+
+    return 0;
+}
+
+/* Alibaba PuHuiTi remains the primary Latin/UI face. The device's FreeType
+ * build rejects a small set of its composite Chinese glyphs with
+ * FT_Err_Invalid_Composite, so Chinese text uses the complete Noto Sans SC
+ * regional face. Japanese text uses Noto Sans JP and is kept separate because
+ * the regional subsets do not have identical CJK coverage. */
+static int ui_text_has_cjk(const char *text)
+{
+    const unsigned char *s = (const unsigned char *)text;
+
+    if(!s) {
+        return 0;
+    }
+
+    while(*s) {
+        uint32_t cp;
+
+        if(*s < 0x80) {
+            cp = *s++;
+        } else if((*s & 0xE0) == 0xC0 && s[1]) {
+            cp = ((uint32_t)(*s & 0x1F) << 6) | (uint32_t)(s[1] & 0x3F);
+            s += 2;
+        } else if((*s & 0xF0) == 0xE0 && s[1] && s[2]) {
+            cp = ((uint32_t)(*s & 0x0F) << 12) |
+                 ((uint32_t)(s[1] & 0x3F) << 6) |
+                 (uint32_t)(s[2] & 0x3F);
+            s += 3;
+        } else if((*s & 0xF8) == 0xF0 && s[1] && s[2] && s[3]) {
+            cp = ((uint32_t)(*s & 0x07) << 18) |
+                 ((uint32_t)(s[1] & 0x3F) << 12) |
+                 ((uint32_t)(s[2] & 0x3F) << 6) |
+                 (uint32_t)(s[3] & 0x3F);
+            s += 4;
+        } else {
+            /* Invalid UTF-8 is left to the existing fallback behavior. */
+            s++;
+            continue;
+        }
+
+        if((cp >= 0x3400 && cp <= 0x4DBF) ||
+           (cp >= 0x4E00 && cp <= 0x9FFF) ||
+           (cp >= 0xF900 && cp <= 0xFAFF)) {
+            return 1;
+        }
     }
 
     return 0;
@@ -148,6 +198,8 @@ static int ui_fonts_create_from_path(const char *path, int font_kind)
             name = "ja";
         } else if(font_kind == 2) {
             name = "emoji";
+        } else if(font_kind == 3) {
+            name = "sc";
         }
         fprintf(stderr, "[font] %s missing path=%s\n", name, path);
         return -1;
@@ -163,12 +215,15 @@ static int ui_fonts_create_from_path(const char *path, int font_kind)
             ui_font_slots[i].ja_font = font;
         } else if(font_kind == 2) {
             ui_font_slots[i].emoji_font = font;
+        } else if(font_kind == 3) {
+            ui_font_slots[i].sc_font = font;
         } else {
             ui_font_slots[i].font = font;
         }
         if(!font) {
             fprintf(stderr, "[font] %s create failed size=%u\n",
-                    font_kind == 1 ? "ja" : font_kind == 2 ? "emoji" : "cjk",
+                    font_kind == 1 ? "ja" : font_kind == 2 ? "emoji" :
+                    font_kind == 3 ? "sc" : "cjk",
                     (unsigned int)ui_font_slots[i].size);
         }
     }
@@ -177,11 +232,14 @@ static int ui_fonts_create_from_path(const char *path, int font_kind)
         ready = ui_font_slots[2].ja_font != NULL;
     } else if(font_kind == 2) {
         ready = ui_font_slots[2].emoji_font != NULL;
+    } else if(font_kind == 3) {
+        ready = ui_font_slots[2].sc_font != NULL;
     } else {
         ready = ui_font_slots[2].font != NULL;
     }
     fprintf(stderr, "[font] %s %s path=%s\n",
-            font_kind == 1 ? "ja" : font_kind == 2 ? "emoji" : "cjk",
+            font_kind == 1 ? "ja" : font_kind == 2 ? "emoji" :
+            font_kind == 3 ? "sc" : "cjk",
             ready ? "ready" : "unavailable", path);
     return ready ? 0 : -1;
 }
@@ -201,6 +259,9 @@ static void ui_fonts_link_fallbacks(void)
         if(ui_font_slots[i].ja_font && !ui_font_slots[i].ja_font->fallback) {
             ui_font_slots[i].ja_font->fallback = ui_font_slots[i].emoji_font;
         }
+        if(ui_font_slots[i].sc_font && !ui_font_slots[i].sc_font->fallback) {
+            ui_font_slots[i].sc_font->fallback = ui_font_slots[i].emoji_font;
+        }
         if(ui_font_slots[i].emoji_font &&
            !ui_font_slots[i].emoji_font->fallback) {
             ui_font_slots[i].emoji_font->fallback = ui_font_slots[i].fallback;
@@ -212,7 +273,7 @@ static void ui_fonts_link_fallbacks(void)
 int ui_fonts_init(void)
 {
     if(ui_fonts_started) {
-        return ui_fonts_ready ? 0 : -1;
+        return (ui_fonts_ready || ui_fonts_sc_ready) ? 0 : -1;
     }
     ui_fonts_started = 1;
 
@@ -227,10 +288,11 @@ int ui_fonts_init(void)
 
     ui_fonts_ready = ui_fonts_create_from_path(UI_CJK_FONT_PATH, 0) == 0;
     ui_fonts_ja_ready = ui_fonts_create_from_path(UI_JA_FONT_PATH, 1) == 0;
+    ui_fonts_sc_ready = ui_fonts_create_from_path(UI_SC_FONT_PATH, 3) == 0;
     ui_fonts_emoji_ready =
         ui_fonts_create_from_path(UI_EMOJI_FONT_PATH, 2) == 0;
     ui_fonts_link_fallbacks();
-    return ui_fonts_ready ? 0 : -1;
+    return (ui_fonts_ready || ui_fonts_sc_ready) ? 0 : -1;
 #else
     fprintf(stderr, "[font] freetype disabled\n");
     return -1;
@@ -241,14 +303,17 @@ void ui_fonts_apply_theme(lv_display_t *disp)
 {
 #if LV_USE_FREETYPE && LV_USE_THEME_DEFAULT
     lv_theme_t *theme;
+    const char *theme_font_sample;
 
-    if(!disp || !ui_fonts_ready) {
+    if(!disp || (!ui_fonts_ready && !ui_fonts_sc_ready)) {
         return;
     }
 
+    theme_font_sample = ui_i18n_is_chinese() ? "中文" : "CJK";
     theme = lv_theme_default_init(disp, lv_color_hex(0x3DA5FF),
                                   lv_color_hex(0xEF4D5A), true,
-                                  ui_font_for_text("CJK", &lv_font_montserrat_16));
+                                  ui_font_for_text(theme_font_sample,
+                                                   &lv_font_montserrat_16));
     if(theme) {
         lv_display_set_theme(disp, theme);
     }
@@ -271,10 +336,17 @@ const lv_font_t *ui_font_for_text(const char *text, const lv_font_t *fallback)
 
     slot = ui_font_slot_scaled_for_fallback(fallback);
     if(!ui_fonts_ready) {
-        return slot->fallback ? slot->fallback : fallback;
+        if(!(ui_i18n_is_chinese() && ui_fonts_sc_ready &&
+             slot->sc_font && ui_text_has_cjk(text))) {
+            return slot->fallback ? slot->fallback : fallback;
+        }
     }
     if(ui_i18n_is_japanese() && ui_fonts_ja_ready && slot->ja_font) {
         return slot->ja_font;
+    }
+    if(ui_i18n_is_chinese() && ui_fonts_sc_ready && slot->sc_font &&
+       ui_text_has_cjk(text)) {
+        return slot->sc_font;
     }
     return slot->font ? slot->font : fallback;
 }
@@ -307,7 +379,7 @@ int ui_set_font_size_mode(const char *mode)
 
 int ui_fonts_cjk_ready(void)
 {
-    return ui_fonts_ready;
+    return ui_fonts_ready || ui_fonts_sc_ready;
 }
 
 static void ui_style_button(lv_obj_t *obj)

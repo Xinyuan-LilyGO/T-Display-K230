@@ -64,6 +64,7 @@
 #define K230_NRF9151_GNSS_OWNER_LOCATION (1U << 3)
 #define K230_NRF9151_GNSS_OWNER_MESHTASTIC_MAP (1U << 4)
 #define K230_NRF9151_GNSS_OWNER_ADSB (1U << 5)
+#define K230_NRF9151_GNSS_OWNER_STATUS_SHADE (1U << 6)
 
 typedef struct {
     int fd;
@@ -120,6 +121,7 @@ static k230_nrf9151_mqtt_session_t nrf9151_mqtt_session = {
 };
 static k230_nrf9151_status_monitor_t nrf9151_status_monitor;
 static uint64_t nrf9151_gnss_last_request_us;
+static int nrf9151_lte_user_enabled = 1;
 static struct gpiod_chip *nrf9151_gpio_chip;
 static struct gpiod_line_request *nrf9151_en_gpio_request;
 static unsigned int nrf9151_en_gpio_offset;
@@ -143,7 +145,8 @@ static int nrf9151_manager_gnss_foreground_requested_locked(void)
             (K230_NRF9151_GNSS_OWNER_LEGACY |
              K230_NRF9151_GNSS_OWNER_CELLULAR |
              K230_NRF9151_GNSS_OWNER_MESHTASTIC_MAP |
-             K230_NRF9151_GNSS_OWNER_ADSB)) != 0U;
+             K230_NRF9151_GNSS_OWNER_ADSB |
+             K230_NRF9151_GNSS_OWNER_STATUS_SHADE)) != 0U;
 }
 
 static int nrf9151_manager_gnss_priority_held_locked(void)
@@ -153,7 +156,8 @@ static int nrf9151_manager_gnss_priority_held_locked(void)
      * forced back into an RF coexistence mode that cannot obtain a fix. */
     return (nrf9151_gnss_monitor.owners &
             (K230_NRF9151_GNSS_OWNER_MESHTASTIC_MAP |
-             K230_NRF9151_GNSS_OWNER_ADSB)) != 0U;
+             K230_NRF9151_GNSS_OWNER_ADSB |
+             K230_NRF9151_GNSS_OWNER_STATUS_SHADE)) != 0U;
 }
 
 static int nrf9151_manager_gnss_uart_owned_locked(void)
@@ -198,6 +202,7 @@ static unsigned int nrf9151_manager_gnss_owner_bit(const char *owner)
        strcmp(owner, "mesh-map") == 0) {
         return K230_NRF9151_GNSS_OWNER_MESHTASTIC_MAP;
     }
+    if(strcmp(owner, "status-shade") == 0) return K230_NRF9151_GNSS_OWNER_STATUS_SHADE;
     if(strcmp(owner, "adsb") == 0 || strcmp(owner, "radar") == 0) {
         return K230_NRF9151_GNSS_OWNER_ADSB;
     }
@@ -219,6 +224,8 @@ static const char *nrf9151_manager_gnss_owner_name(unsigned int bit)
         return "location";
     case K230_NRF9151_GNSS_OWNER_MESHTASTIC_MAP:
         return "meshtastic-map";
+    case K230_NRF9151_GNSS_OWNER_STATUS_SHADE:
+        return "status-shade";
     case K230_NRF9151_GNSS_OWNER_ADSB:
         return "adsb";
     default:
@@ -2400,6 +2407,10 @@ static int nrf9151_manager_run_lte_check_common(
     if(k230_nrf9151_read_status(&local, 0) != 0) {
         k230_nrf9151_status_init(&local);
     }
+    if(!k230_nrf9151_lte_enabled()) {
+        if(status) *status=local;
+        errno=ECANCELED;return -1;
+    }
     uart_node_present = k230_nrf9151_uart_present();
     local.present = 0;
     local.link_ok = 0;
@@ -2461,6 +2472,10 @@ static int nrf9151_manager_run_lte_check_common(
     snprintf(local.last_error, sizeof(local.last_error), "%s", "-");
     local.epoch = time(NULL);
 
+    if(!k230_nrf9151_lte_enabled()) {
+        nrf9151_manager_close_session(lock_fd,fd);
+        errno=ECANCELED;return -1;
+    }
     if(quiesce_gnss) {
         nrf9151_manager_quiesce_gnss_output(fd, log, log_len);
     }
@@ -3418,7 +3433,7 @@ static int nrf9151_manager_restore_lte(int fd, int resume_nmea,
     pthread_mutex_lock(&nrf9151_manager_lock);
     paused = nrf9151_gnss_monitor.lte_paused;
     pthread_mutex_unlock(&nrf9151_manager_lock);
-    if(!paused) {
+    if(!paused || !k230_nrf9151_lte_enabled()) {
         return 0;
     }
 
@@ -3623,13 +3638,13 @@ static int nrf9151_manager_start_gnss_locked(int fd, int background)
         }
     }
     if(!priority_active) {
-        rc = nrf9151_manager_exchange(fd, "AT+CFUN=1", resp, sizeof(resp),
+        rc = nrf9151_manager_exchange(fd, k230_nrf9151_lte_enabled()?"AT+CFUN=1":"AT+CFUN=31", resp, sizeof(resp),
                                       K230_NRF9151_CMD_TIMEOUT_US * 3ULL,
                                       NULL, NULL);
         nrf9151_manager_debug_log("GNSS cmd AT+CFUN=1 rc=%d resp=%s",
                                   rc, resp);
     }
-    assist_requested = priority_active ? 0 :
+    assist_requested = (priority_active || !k230_nrf9151_lte_enabled()) ? 0 :
                        nrf9151_manager_gnss_cloud_configured(fd);
     if(assist_requested && nrf9151_manager_gnss_cloud_connect(fd) != 0) {
         /* A missing claim/provisioning or LTE registration must not prevent
@@ -4098,7 +4113,8 @@ int k230_nrf9151_start_gnss_monitor_for(const char *owner)
         (owner_bit & (K230_NRF9151_GNSS_OWNER_LEGACY |
                       K230_NRF9151_GNSS_OWNER_CELLULAR |
                       K230_NRF9151_GNSS_OWNER_MESHTASTIC_MAP |
-                      K230_NRF9151_GNSS_OWNER_ADSB)) != 0U;
+                      K230_NRF9151_GNSS_OWNER_ADSB |
+             K230_NRF9151_GNSS_OWNER_STATUS_SHADE)) != 0U;
 
     (void)k230_nrf9151_status_monitor_start();
     pthread_mutex_lock(&nrf9151_manager_lock);
@@ -5584,4 +5600,46 @@ int k230_nrf9151_mqtt_test(const k230_nrf9151_mqtt_request_t *request,
                            char *log, size_t log_len)
 {
     return k230_nrf9151_mqtt_test_ex(request, log, log_len, NULL, NULL);
+}
+
+int k230_nrf9151_lte_enabled(void)
+{
+    pthread_mutex_lock(&nrf9151_manager_lock);
+    int value=nrf9151_lte_user_enabled;
+    pthread_mutex_unlock(&nrf9151_manager_lock);return value;
+}
+int k230_nrf9151_gnss_owner_active(const char *owner)
+{
+    unsigned bit=nrf9151_manager_gnss_owner_bit(owner);
+    pthread_mutex_lock(&nrf9151_manager_lock);
+    int value=(nrf9151_gnss_monitor.owners & bit)!=0;
+    pthread_mutex_unlock(&nrf9151_manager_lock);return value;
+}
+int k230_nrf9151_set_lte_enabled(int enabled)
+{
+    int lock_fd=-1,fd=-1,rc;
+    char resp[512],log[128];
+    if(k230_nrf9151_gnss_monitor_active() || k230_nrf9151_mqtt_session_connected()) {
+        errno=EBUSY;return -1;
+    }
+    if(nrf9151_manager_open_session("status-shade-lte",120,&lock_fd,&fd,log,sizeof(log))!=0) return -1;
+    if(k230_nrf9151_gnss_monitor_active() || k230_nrf9151_mqtt_session_connected()) {
+        nrf9151_manager_close_session(lock_fd,fd);errno=EBUSY;return -1;
+    }
+    rc=nrf9151_manager_exchange(fd,enabled?"AT+CFUN=21":"AT+CFUN=20",resp,sizeof(resp),
+                               K230_NRF9151_CMD_TIMEOUT_US*3ULL,NULL,NULL);
+    if(rc==0) {
+        pthread_mutex_lock(&nrf9151_manager_lock);nrf9151_lte_user_enabled=!!enabled;
+        pthread_mutex_unlock(&nrf9151_manager_lock);
+        k230_nrf9151_status_t status;
+        if(k230_nrf9151_read_status(&status,0)==0) {
+            if(!enabled) {status.lte_registered=0;status.packet_attached=0;status.pdp_active=0;status.lte_signal_valid=0;}
+            snprintf(status.lte_status,sizeof(status.lte_status),"%s",enabled?"LTE starting":"LTE off");
+            status.epoch=time(NULL);k230_nrf9151_write_status(&status);
+        }
+    }
+    nrf9151_manager_close_session(lock_fd,fd);
+    if(rc==0 && enabled) k230_nrf9151_status_monitor_request_refresh();
+    if(rc) errno=EIO;
+    return rc;
 }

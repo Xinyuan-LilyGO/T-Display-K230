@@ -8,6 +8,7 @@
 #include "ui_multitouch.h"
 #include "ui_nrf52840_manager.h"
 #include "ui_nrf9151_manager.h"
+#include "ui_status_shade.h"
 #include "ui_prefs.h"
 
 #include <ctype.h>
@@ -3895,6 +3896,7 @@ static void mesh_refresh_chat_common(int update_ui, int notify_background)
     }
     if(has_new_rx) {
         ui_audio_play_notification();
+        ui_status_shade_note_meshtastic_rx(latest_rx);
         if(notify_background) {
             mesh_show_incoming_notification(latest_rx);
         }

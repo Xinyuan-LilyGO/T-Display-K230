@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include <lvgl/lvgl.h>
+#include "ui_theme.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -47,6 +48,9 @@ extern "C" {
 #endif
 #ifndef UI_JA_FONT_PATH
 #define UI_JA_FONT_PATH "/root/app/k230_phone_ui/fonts/NotoSansJP-Regular.otf"
+#endif
+#ifndef UI_SC_FONT_PATH
+#define UI_SC_FONT_PATH "/root/app/k230_phone_ui/fonts/NotoSansSC-Regular.otf"
 #endif
 #ifndef UI_EMOJI_FONT_PATH
 #define UI_EMOJI_FONT_PATH "/root/app/k230_phone_ui/fonts/NotoColorEmoji.ttf"
@@ -136,6 +140,12 @@ void app_set_edge_back_enabled(int enabled);
 void app_edge_back_cancel_gesture(uint32_t suppress_ms);
 int app_display_rotation_degrees(void);
 void app_set_display_rotation_degrees(int degrees);
+int app_get_backlight_state(int *value, int *max_value);
+void app_set_backlight_value(int percent);
+void app_set_status_bar_shade_overlay(int active);
+/* Battery SoC from the status-bar probe cache: safe to call on the LVGL
+ * thread, never performs I2C. */
+int app_get_battery_soc_cached(int *soc);
 int app_display_logical_width(void);
 int app_display_logical_height(void);
 int ui_screen_width(void);

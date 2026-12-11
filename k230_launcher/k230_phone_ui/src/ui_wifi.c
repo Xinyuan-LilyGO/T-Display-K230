@@ -5,6 +5,7 @@
 #include "ui_prefs.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -1835,4 +1836,37 @@ void ui_wifi_create(lv_obj_t *scr)
         wifi_start_scan(1);
     }
     wifi_update_page();
+}
+
+int ui_wifi_quick_state(int *busy)
+{
+    pthread_mutex_lock(&wifi_lock);
+    wifi_load_prefs_locked();
+    int enabled=wifi_enabled;
+    if(busy) *busy=wifi_connect_busy || wifi_power_worker_busy || wifi_scan_busy;
+    pthread_mutex_unlock(&wifi_lock);return enabled;
+}
+int ui_wifi_quick_set(int enabled)
+{
+    pthread_mutex_lock(&wifi_lock);
+    if(wifi_connect_busy || wifi_scan_busy || wifi_power_worker_busy) {
+        pthread_mutex_unlock(&wifi_lock);errno=EBUSY;return -1;
+    }
+    wifi_power_worker_busy=1;
+    pthread_mutex_unlock(&wifi_lock);
+    int rc=ui_shell_exit_code(system(enabled ?
+        "ifconfig " NET_WIFI_IFACE " up >/dev/null 2>&1" :
+        "wpa_cli -i " NET_WIFI_IFACE " terminate >/dev/null 2>&1; ifconfig " NET_WIFI_IFACE " down >/dev/null 2>&1"));
+    pthread_mutex_lock(&wifi_lock);
+    wifi_power_worker_busy=0;
+    if(rc==0) {
+        wifi_enabled=!!enabled;wifi_autoconnect_started=0;wifi_last_scan_us=0;
+        wifi_set_status_locked(enabled ? "Wi-Fi on":"Wi-Fi off");
+    }
+    pthread_mutex_unlock(&wifi_lock);
+    if(rc!=0) {errno=EIO;return -1;}
+    wifi_save_enabled(enabled);
+    app_set_wifi_status(enabled?"on":"off");
+    if(enabled) ui_wifi_autoconnect_start();
+    return 0;
 }

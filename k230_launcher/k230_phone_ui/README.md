@@ -11,6 +11,7 @@ buildroot-overlay/package/k230_phone_ui/
 `/root/app/k230_phone_ui/fonts/`，用于 LVGL FreeType 中文显示。
 `src/fonts/NotoSansJP-Regular.otf` 会随应用安装到同一目录，用于日语界面显示。
 如果后续需要替换日语字体，保持文件名 `NotoSansJP-Regular.otf` 不变即可。
+`src/fonts/NotoSansSC-Regular.otf` 用于简体中文界面显示；对应的 OFL-1.1 文本也随字体安装。
 
 手动同步命令：
 

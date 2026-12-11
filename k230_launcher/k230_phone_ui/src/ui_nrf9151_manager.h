@@ -138,6 +138,9 @@ const char *k230_nrf9151_gnss_cache_path(void);
 const char *k230_nrf9151_gnss_cache_tmp_path(void);
 const char *k230_nrf9151_status_cache_path(void);
 int k230_nrf9151_uart_present(void);
+int k230_nrf9151_lte_enabled(void);
+int k230_nrf9151_set_lte_enabled(int enabled);
+int k230_nrf9151_gnss_owner_active(const char *owner);
 void k230_nrf9151_status_init(k230_nrf9151_status_t *status);
 int k230_nrf9151_read_status(k230_nrf9151_status_t *status,
                              int max_age_seconds);
