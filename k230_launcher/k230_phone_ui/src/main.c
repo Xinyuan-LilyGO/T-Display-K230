@@ -15041,6 +15041,14 @@ static void page_smoke_test_timer_cb(lv_timer_t *timer)
 }
 #endif
 
+#if K230_PAGE_SMOKE_TEST
+static void ha_ui_smoke_capture(lv_timer_t *timer)
+{
+    (void)timer;
+    app_take_screenshot();
+}
+#endif
+
 int main(void)
 {
     lv_display_t *disp;
@@ -15170,6 +15178,8 @@ int main(void)
         app_nav_to_page(PAGE_HOME_ASSISTANT);
         if(strcmp(getenv("K230_HA_UI_TEST"), "server") == 0) ui_home_assistant_show_server();
         touch_trace_log("HA_UI_TEST page=%s", getenv("K230_HA_UI_TEST"));
+        lv_timer_t *capture = lv_timer_create(ha_ui_smoke_capture, 2500, NULL);
+        if(capture) lv_timer_set_repeat_count(capture, 1);
     } else if(getenv("K230_CELLULAR_FLOW_TEST") &&
        strcmp(getenv("K230_CELLULAR_FLOW_TEST"), "0") != 0) {
         touch_trace_log("CELLULAR_FLOW_TEST_START");

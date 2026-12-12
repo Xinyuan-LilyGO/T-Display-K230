@@ -60,7 +60,7 @@ cmake --build /tmp/k230-ha-host-test -j8
 ctest --test-dir /tmp/k230-ha-host-test --output-on-failure
 ```
 
-The test writes synthetic PPM screenshots under `/tmp/k230-ha-host-test/` and
+The test writes synthetic PPM screenshots in its current working directory and
 asserts test-before-save, retained credentials, async failures, per-entity power,
 zero dimming/cover position, temperature step, card add/edit/rebind/remove/cancel,
 persisted metadata, rooms, four orientations, eleven themes, offline/unavailable

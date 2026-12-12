@@ -164,7 +164,7 @@ int main(void)
     lv_obj_t *filter = find_class(content, &lv_dropdown_class); assert(filter);
     lv_dropdown_set_selected(filter, 1); lv_obj_send_event(filter, LV_EVENT_VALUE_CHANGED, NULL); tick(30);
     grid = lv_obj_get_child(content, -1); assert(lv_obj_get_child_count(grid) == 2);
-    snapshot("/tmp/k230-ha-host-test/panel-landscape.ppm");
+    snapshot("ha-panel-landscape.ppm");
     filter = find_class(content, &lv_dropdown_class);
     lv_dropdown_set_selected(filter, 0); lv_obj_send_event(filter, LV_EVENT_VALUE_CHANGED, NULL);
     click("Edit panel"); click("Edit"); input("Ceiling", "Renamed");
@@ -181,9 +181,9 @@ int main(void)
         tick(50); lv_obj_update_layout(root);
         assert(lv_obj_get_width(content) <= test_w && lv_obj_get_height(content) > 150);
         for(int theme = 0; theme < UI_THEME_COUNT; theme++) { assert(ui_theme_apply(theme) == 0); tick(10); }
-        if(rotation == 0) snapshot("/tmp/k230-ha-host-test/panel-portrait.ppm");
+        if(rotation == 0) snapshot("ha-panel-portrait.ppm");
         click("Server"); tick(30); assert(lv_obj_get_height(content) > 150);
-        if(rotation == 1) snapshot("/tmp/k230-ha-host-test/server-landscape.ppm");
+        if(rotation == 1) snapshot("ha-server-landscape.ppm");
         ui_home_assistant_handle_back();
     }
     hardware = 1; ui_input_set_soft_keyboard_enabled(0); click("Server"); click("Stored token: ********");
