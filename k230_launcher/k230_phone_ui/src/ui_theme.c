@@ -30,6 +30,9 @@ static const theme_meta_t theme_meta[UI_THEME_COUNT] = {
     {"sakura", "Sakura Pink"},
     {"christmas", "Christmas"},
     {"iphone-glass", "iPhone Glass"},
+    {"liquid-glass", "Liquid Glass"},
+    {"mario", "Mario"},
+    {"eva", "EVA Unit-01"},
     {"custom", "Custom"},
 };
 
@@ -116,8 +119,42 @@ static const theme_map_t iphone_glass_map[] = {
     {0x203B32, 0x416CAB}, {0x2B3642, 0x607DB0}, {0x687582, 0x8A9EC5},
 };
 
+/* Cyan/teal liquid glass chrome, also used by the shared capsule controls. */
+static const theme_map_t liquid_glass_map[] = {
+    {0x0B0F14, 0x0A2130}, {0x0B0D10, 0x0A1D2B}, {0x05070A, 0x091A28},
+    {0x171F28, 0x193D51}, {0x19222C, 0x193D51}, {0x171B20, 0x193D51},
+    {0x151B22, 0x193D51}, {0x101820, 0x193D51},
+    {0x293440, 0x568A9E}, {0x25303A, 0x568A9E}, {0x2A3037, 0x568A9E},
+    {0xF2F5F8, 0xECFAFF}, {0x8B98A8, 0xB6D6E2}, {0x9AA4AF, 0xB6D6E2},
+    {0x25C281, 0x9DEAE5}, {0xC0CCD9, 0xC0E1EC}, {0x222832, 0x193D51},
+    {0x2D3744, 0x28637A}, {0x1B2631, 0x123342}, {0x203B32, 0x1B5363},
+    {0x2B3642, 0x27546B}, {0x687582, 0x6D9FAF},
+};
+
+/* Reference-inspired pixel adventure and Unit-01 chrome. */
+static const theme_map_t mario_map[] = {
+    {0x0B0F14, 0xA5D4FA}, {0x0B0D10, 0x192F4D}, {0x05070A, 0x91C5F1},
+    {0x171F28, 0xFFF4CC}, {0x19222C, 0xE7F4FF}, {0x171B20, 0xFFF4CC},
+    {0x151B22, 0xFFF4CC}, {0x101820, 0xFFF4CC}, {0x293440, 0xD9BE89},
+    {0x25303A, 0x5B85AB}, {0x2A3037, 0x5B85AB}, {0xF2F5F8, 0x1E3C5B},
+    {0x8B98A8, 0x705735}, {0x9AA4AF, 0x705735}, {0x25C281, 0x35975B},
+    {0xC0CCD9, 0x294F70}, {0x222832, 0xE6F4FF}, {0x2D3744, 0xCDE9FA},
+    {0x1B2631, 0xD9ECFA}, {0x203B32, 0xCBE9CF}, {0x2B3642, 0xC9DAE7},
+    {0x2B6852, 0x35975B}, {0xF5A524, 0x9A5D16}, {0xEF4D5A, 0xAF372D},
+};
+static const theme_map_t eva_map[] = {
+    {0x0B0F14, 0x141220}, {0x0B0D10, 0x101018}, {0x05070A, 0x100D1B},
+    {0x171F28, 0x251B39}, {0x19222C, 0x201A2D}, {0x171B20, 0x251B39},
+    {0x151B22, 0x251B39}, {0x101820, 0x251B39}, {0x293440, 0x594376},
+    {0x25303A, 0x594376}, {0x2A3037, 0x594376}, {0xF2F5F8, 0xEEE6FA},
+    {0x8B98A8, 0xB9ABCE}, {0x9AA4AF, 0xB9ABCE}, {0x25C281, 0xC4F45C},
+    {0xC0CCD9, 0xBDA0EF}, {0x222832, 0x251B39}, {0x2D3744, 0x45345E},
+    {0x1B2631, 0x251B39}, {0x203B32, 0x3A3944}, {0x2B3642, 0x49375D},
+    {0x2B6852, 0xC4F45C}, {0xF5A524, 0xFFA45C}, {0xEF4D5A, 0xF37592},
+};
+
 static const theme_map_t *theme_maps[UI_THEME_COUNT] = {
-    NULL, midnight_map, cloud_map, mint_map, sakura_map, christmas_map, iphone_glass_map,
+    NULL, midnight_map, cloud_map, mint_map, sakura_map, christmas_map, iphone_glass_map, liquid_glass_map, mario_map, eva_map,
 };
 static const size_t theme_map_counts[UI_THEME_COUNT] = {
     0,
@@ -127,6 +164,9 @@ static const size_t theme_map_counts[UI_THEME_COUNT] = {
     sizeof(sakura_map) / sizeof(sakura_map[0]),
     sizeof(christmas_map) / sizeof(christmas_map[0]),
     sizeof(iphone_glass_map) / sizeof(iphone_glass_map[0]),
+    sizeof(liquid_glass_map) / sizeof(liquid_glass_map[0]),
+    sizeof(mario_map) / sizeof(mario_map[0]),
+    sizeof(eva_map) / sizeof(eva_map[0]),
 };
 
 /* Tracked object colors: one entry per (object, selector, property). */

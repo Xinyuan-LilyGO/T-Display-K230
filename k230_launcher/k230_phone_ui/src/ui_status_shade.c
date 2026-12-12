@@ -8,6 +8,7 @@
 #include "ui_status_shade.h"
 
 #include "ui_audio.h"
+#include "ui_iphone_glass.h"
 #include "ui_ble.h"
 #include "ui_common.h"
 #include "ui_haptic.h"
@@ -140,7 +141,10 @@ static unsigned notif_displayed_generation;
 
 /* skin picker */
 static lv_obj_t *skin_overlay;
+static lv_obj_t *skin_grid;
 static int skin_overlay_open;
+static int shade_theme_pending;
+void ui_status_shade_theme_changed(void) { shade_theme_pending = 1; }
 
 /* toast */
 static lv_obj_t *shade_toast;
@@ -757,6 +761,19 @@ static void shade_consume_gesture(void)
 
 void ui_status_shade_poll(void)
 {
+    /* Keep the active picker alive until Done has released its input target.
+     * Theme colors update immediately; geometry is rebuilt after dismissal. */
+    if(shade_theme_pending && !skin_overlay_open && !shade_animating) {
+        shade_theme_pending=0;
+        if(shade_sheet) {
+            int kind=shade_sheet_kind;
+            ui_status_shade_force_close();
+            if(kind==SHADE_KIND_CONTROLS) shade_build_controls();
+            else shade_build_notifications();
+            shade_open_kind=kind;lv_obj_set_y(shade_sheet,0);
+        }
+    }
+
     shade_consume_gesture();
 
     /* worker results */
@@ -892,6 +909,20 @@ static void shade_make_scrim(void)
     shade_scrim = scrim;
 }
 
+static void shade_liquid_pane_draw(lv_event_t *event)
+{
+    if(ui_theme_current() != UI_THEME_LIQUID_GLASS) return;
+    lv_obj_t *sheet=lv_event_get_target(event);lv_area_t a;
+    lv_obj_get_coords(sheet,&a);a.x1+=15;a.x2-=15;a.y1+=62;a.y2-=16;
+    lv_draw_rect_dsc_t d;lv_draw_rect_dsc_init(&d);
+    d.radius=30;d.bg_color=lv_color_hex(0x0C2330);d.bg_opa=220;
+    d.border_width=1;d.border_color=lv_color_hex(0x9BDDEC);d.border_opa=85;
+    lv_draw_rect(lv_event_get_layer(event),&d,&a);
+    a.x1+=4;a.y1+=4;a.x2-=4;a.y2-=4;
+    d.bg_opa=0;d.border_width=2;d.border_opa=25;d.radius=27;
+    lv_draw_rect(lv_event_get_layer(event),&d,&a);
+}
+
 static lv_obj_t *shade_sheet_begin(void)
 {
     lv_obj_t *sheet = lv_obj_create(lv_layer_top());
@@ -917,6 +948,10 @@ static lv_obj_t *shade_sheet_begin(void)
     lv_obj_add_event_cb(sheet, shade_sheet_drag_event_cb, LV_EVENT_PRESS_LOST,
                         NULL);
 
+    if(ui_theme_current() == UI_THEME_LIQUID_GLASS) {
+        ui_iphone_glass_wallpaper(sheet);
+        lv_obj_add_event_cb(sheet, shade_liquid_pane_draw, LV_EVENT_DRAW_MAIN, NULL);
+    }
     shade_make_scrim();
     /* Fixed screen chrome, above both sheet and scrim, from the first pull
      * frame through the last closing frame. No duplicate strip in the sheet. */
@@ -1019,6 +1054,18 @@ static lv_obj_t *notif_row(lv_obj_t *parent, const ui_notification_t *n,
     hint = shade_label(row, shade_notification_hint(n->source),
                        &lv_font_montserrat_14, 0x8B98A8);
     lv_obj_set_pos(hint, 40, h - 30);
+    if(ui_theme_current()==UI_THEME_LIQUID_GLASS) {
+        ui_iphone_glass_surface(row,0);
+        lv_obj_set_pos(source,100,10);lv_obj_set_pos(body,100,36);
+        lv_obj_set_width(body,w-230);lv_obj_set_style_max_height(body,h-40,0);
+        lv_obj_set_pos(hint,100,h-28);
+        lv_obj_set_size(dot,58,58);lv_obj_set_pos(dot,20,22);
+        ui_iphone_glass_surface(dot,1);
+        lv_obj_t *glyph=shade_label(dot, target==PAGE_GALLERY ? LV_SYMBOL_IMAGE :
+                                   target==PAGE_BLE ? LV_SYMBOL_BLUETOOTH : LV_SYMBOL_BELL,
+                                   &lv_font_montserrat_24,0x25C281);
+        lv_obj_center(glyph);
+    }
 
     return row;
 }
@@ -1069,8 +1116,8 @@ static void shade_refresh_notifications(void)
         return;
     }
 
-    w = landscape ? 816 : shade_sheet_width() - 56;
-    row_h = landscape ? 122 : 148;
+    w = landscape ? (ui_theme_current()==UI_THEME_LIQUID_GLASS ? shade_sheet_width()-76 : 816) : shade_sheet_width() - 56;
+    row_h = landscape ? (ui_theme_current()==UI_THEME_LIQUID_GLASS ? 104 : 122) : 148;
     gap = 14;
     list_y = 0;
 
@@ -1089,6 +1136,24 @@ static void shade_build_notifications(void)
     int h = shade_sheet_height();
 
     shade_sheet_kind = SHADE_KIND_NOTIFICATIONS;
+    if(landscape && ui_theme_current()==UI_THEME_LIQUID_GLASS) {
+        label=shade_label(sheet,"Notification center",&lv_font_montserrat_24,0xF2F5F8);
+        lv_obj_set_pos(label,38,90);
+        char date[48];shade_format_date(date,sizeof(date));
+        label=shade_label(sheet,date,&lv_font_montserrat_14,0x8B98A8);
+        lv_obj_set_pos(label,38,134);
+        lv_obj_t *clear=lv_obj_create(sheet);lv_obj_set_pos(clear,w-152,98);
+        lv_obj_set_size(clear,108,42);lv_obj_set_style_pad_all(clear,0,0);
+        lv_obj_clear_flag(clear,LV_OBJ_FLAG_SCROLLABLE);ui_iphone_glass_surface(clear,0);
+        lv_obj_add_event_cb(clear,shade_clear_event_cb,LV_EVENT_CLICKED,NULL);
+        label=shade_label(clear,"Clear",&lv_font_montserrat_14,0xF2F5F8);
+        lv_obj_set_width(label,100);lv_label_set_long_mode(label,LV_LABEL_LONG_DOT);lv_obj_center(label);
+        notif_list=lv_obj_create(sheet);lv_obj_set_pos(notif_list,38,172);
+        lv_obj_set_size(notif_list,w-76,h-204);lv_obj_set_style_bg_opa(notif_list,0,0);
+        lv_obj_set_style_border_width(notif_list,0,0);lv_obj_set_style_pad_all(notif_list,0,0);
+        lv_obj_set_scroll_dir(notif_list,LV_DIR_VER);
+        notif_displayed_generation=0;shade_refresh_notifications();return;
+    }
     if(landscape) {
         label = shade_clock_create(sheet);
         lv_obj_set_pos(label, 36, 92);
@@ -1419,6 +1484,7 @@ static lv_obj_t *shade_toggle_card_create(lv_obj_t *parent, shade_toggle_t t,
     lv_obj_set_width(status, w - 40);
     lv_label_set_long_mode(status, LV_LABEL_LONG_DOT);
 
+    if(ui_theme_current() == UI_THEME_LIQUID_GLASS) ui_iphone_glass_surface(card, 0);
     toggle_card[t] = card;
     toggle_status[t] = status;
     return card;
@@ -1441,52 +1507,100 @@ static void shade_slider_value_event_cb(lv_event_t *event)
     }
 }
 
+/* The slider retains LVGL's input/range/event handling. Drawing clips a full
+ * capsule to the measured percentage, so even a 1% fill follows its bottom
+ * arc and the fill boundary stays horizontal at every value. */
+static void shade_capsule_draw(lv_event_t *event)
+{
+    lv_obj_t *slider = lv_event_get_target(event);
+    int brightness = (int)(intptr_t)lv_event_get_user_data(event);
+    int percent = lv_slider_get_value(slider);
+    int liquid = ui_theme_current() == UI_THEME_LIQUID_GLASS;
+    lv_layer_t *layer = lv_event_get_layer(event);
+    lv_area_t a, clip = layer->_clip_area, fill;
+    lv_obj_get_coords(slider, &a);
+    lv_color_t track = ui_theme_color(0x2B3642);
+    lv_color_t accent = ui_theme_color(0x25C281);
+    lv_color_t border = ui_theme_color(0xC0CCD9);
+    if(liquid) accent = lv_color_hex(brightness ? 0x74E2D7 : 0x72D7EE);
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.radius = LV_RADIUS_CIRCLE;
+    d.bg_color = track;
+    d.bg_opa = LV_OPA_COVER;
+    d.border_color = border; d.border_width = 1; d.border_opa = 120;
+    d.shadow_color = lv_color_hex(0x000000); d.shadow_opa = 55;
+    d.shadow_width = 12; d.shadow_offset_y = 5;
+    lv_draw_rect(layer, &d, &a);
+    fill = a;
+    fill.y1 = a.y2 + 1 - lv_area_get_height(&a) * percent / 100;
+    fill.x1 = LV_MAX(fill.x1,clip.x1);fill.x2 = LV_MIN(fill.x2,clip.x2);
+    fill.y1 = LV_MAX(fill.y1,clip.y1);fill.y2 = LV_MIN(fill.y2,clip.y2);
+    if(percent > 0 && fill.x1 <= fill.x2 && fill.y1 <= fill.y2) {
+        layer->_clip_area = fill;
+        lv_color_t colors[] = {accent, lv_color_mix(track, accent, 65)};
+        lv_grad_init_stops(&d.bg_grad, colors, NULL, NULL, 2);
+        d.bg_grad.dir = LV_GRAD_DIR_VER;
+        d.bg_color = accent; d.border_width = 0; d.shadow_width = 0;
+        lv_draw_rect(layer, &d, &a);
+    }
+    layer->_clip_area = clip;
+    lv_draw_rect_dsc_init(&d);
+    d.radius = LV_RADIUS_CIRCLE; d.bg_opa = LV_OPA_TRANSP;
+    d.border_color = border; d.border_width = 1; d.border_opa = 140;
+    lv_draw_rect(layer, &d, &a);
+    lv_area_t inset = {a.x1+2,a.y1+2,a.x2-2,a.y2-2};
+    d.border_width = 2; d.border_opa = 25;
+    lv_draw_rect(layer, &d, &inset);
+    /* Contrast is derived from the actual fill under the embedded icon. */
+    lv_color_t under = percent >= 32 ? lv_color_mix(track, accent, 65) : track;
+    int luminance = under.red * 299 + under.green * 587 + under.blue * 114;
+    lv_color_t ink = luminance > 135000 ? lv_color_hex(0x103E4F) :
+                                        lv_color_hex(0xEFFAFF);
+    int cx=(a.x1+a.x2)/2, cy=a.y2-58;
+    lv_draw_line_dsc_t line; lv_draw_line_dsc_init(&line);
+    line.color=ink; line.width=5; line.round_start=line.round_end=1;
+    if(brightness) {
+        lv_draw_rect_dsc_init(&d); d.radius=LV_RADIUS_CIRCLE;
+        d.bg_color=ink; d.bg_opa=LV_OPA_COVER;
+        lv_area_t sun={cx-11,cy-11,cx+11,cy+11}; lv_draw_rect(layer,&d,&sun);
+        static const int8_t rays[8][4]={{0,-20,0,-18},{14,-14,13,-13},{20,0,18,0},{14,14,13,13},
+                                      {0,20,0,18},{-14,14,-13,13},{-20,0,-18,0},{-14,-14,-13,-13}};
+        for(int i=0;i<8;i++) {
+            line.p1.x=cx+rays[i][0];line.p1.y=cy+rays[i][1];
+            line.p2.x=cx+rays[i][2];line.p2.y=cy+rays[i][3];lv_draw_line(layer,&line);
+        }
+    } else {
+        lv_draw_label_dsc_t label;lv_draw_label_dsc_init(&label);
+        label.color=ink;label.font=&lv_font_montserrat_40;
+        label.text=percent==0?LV_SYMBOL_MUTE:LV_SYMBOL_VOLUME_MAX;
+        label.align=LV_TEXT_ALIGN_CENTER;
+        lv_area_t icon={a.x1,cy-22,a.x2,cy+25};lv_draw_label(layer,&label,&icon);
+    }
+}
+
 static lv_obj_t *shade_slider_card_create(lv_obj_t *parent, const char *title,
                                           int x, int y, int w, int h,
                                           int is_brightness)
 {
-    lv_obj_t *card = lv_obj_create(parent);
-    lv_obj_t *name;
-    lv_obj_t *value;
-    lv_obj_t *slider;
-
-    lv_obj_set_pos(card, x, y);
-    lv_obj_set_size(card, w, h);
-    lv_obj_set_style_bg_color(card, lv_color_hex(0x171F28), 0);
-    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(card, 24, 0);
-    lv_obj_set_style_border_width(card, 0, 0);
-    lv_obj_set_style_pad_all(card, 0, 0);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-
-    name = shade_label(card, title, &lv_font_montserrat_16, 0xF2F5F8);
-    lv_obj_set_pos(name, 24, 14);
-
-    value = shade_label(card, "--", &lv_font_montserrat_16, 0xC0CCD9);
-    lv_obj_align(value, LV_ALIGN_TOP_RIGHT, -24, 14);
-
-    slider = lv_slider_create(card);
-    lv_obj_set_pos(slider, 24, h - 42);
-    lv_obj_set_size(slider, w - 48, 14);
+    (void)title;
+    lv_obj_t *slider = lv_slider_create(parent);
+    lv_obj_set_pos(slider, x, y);lv_obj_set_size(slider, w, h);
     lv_slider_set_range(slider, is_brightness ? 8 : 0, 100);
-    lv_obj_set_style_bg_color(slider, lv_color_hex(0x2B3642), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(slider, lv_color_hex(0x25C281),
-                              LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(slider, lv_color_hex(0xF2F5F8), LV_PART_KNOB);
+    lv_obj_set_style_pad_all(slider, 0, LV_PART_MAIN);
+    lv_obj_set_style_border_width(slider, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
-    lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
-    lv_obj_add_event_cb(slider, shade_slider_value_event_cb,
-                        LV_EVENT_VALUE_CHANGED, NULL);
-
-    if(is_brightness) {
-        brightness_slider = slider;
-        brightness_value_label = value;
-    } else {
-        volume_slider = slider;
-        volume_value_label = value;
-    }
-    return card;
+    lv_obj_set_style_bg_opa(slider, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(slider, LV_OPA_TRANSP, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(slider, LV_OPA_TRANSP, LV_PART_KNOB);
+    lv_obj_set_style_shadow_width(slider, 0, LV_PART_KNOB);
+    lv_obj_set_style_pad_all(slider, 0, LV_PART_KNOB);
+    lv_obj_add_event_cb(slider, shade_capsule_draw, LV_EVENT_DRAW_MAIN,
+                       (void *)(intptr_t)is_brightness);
+    lv_obj_add_event_cb(slider, shade_slider_value_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    if(is_brightness) brightness_slider = slider;
+    else volume_slider = slider;
+    return slider;
 }
 
 static void shade_settings_event_cb(lv_event_t *event)
@@ -1536,8 +1650,11 @@ static void shade_skin_done_event_cb(lv_event_t *event)
 
 static void shade_skin_picker_refresh(void)
 {
-    if(skin_overlay_open) {
-        shade_skin_picker_open();
+    if(skin_overlay_open && skin_grid && lv_obj_is_valid(skin_grid)) {
+        for(int i = 0; i < UI_THEME_COUNT; ++i) {
+            lv_obj_t *card = lv_obj_get_child(skin_grid, i);
+            lv_obj_set_style_border_width(card, i == ui_theme_current() ? 2 : 0, 0);
+        }
     }
 }
 
@@ -1555,7 +1672,9 @@ static void shade_skin_picker_open(void)
     int gap = 14;
     int margin = landscape ? 48 : 28;
     int card_w = (w - margin * 2 - gap * (cols - 1)) / cols;
-    int card_h = landscape ? 118 : 132;
+    int card_h = landscape ? 132 : 152;
+    int grid_top = landscape ? 110 : 174;
+    int grid_bottom = h - (landscape ? 82 : 136);
     int grid_w = gap * (cols - 1) + card_w * cols;
     int i;
 
@@ -1579,16 +1698,20 @@ static void shade_skin_picker_open(void)
 
     title = shade_label(overlay, "Choose skin", &lv_font_montserrat_20,
                         0xF2F5F8);
-    lv_obj_set_pos(title, margin, landscape ? 84 : 124);
+    lv_obj_set_pos(title, margin, landscape ? 66 : 124);
 
+    /* Only the cards scroll; header and footer remain fixed touch targets. */
     grid = lv_obj_create(overlay);
-    lv_obj_set_size(grid, grid_w, ((UI_THEME_COUNT + cols - 1) / cols) *
-                    (card_h + gap) - gap);
+    skin_grid = grid;
+    lv_obj_set_pos(grid, margin, grid_top);
+    lv_obj_set_size(grid, grid_w, grid_bottom - grid_top);
     lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(grid, 0, 0);
     lv_obj_set_style_pad_all(grid, 0, 0);
-    lv_obj_clear_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_align(grid, LV_ALIGN_CENTER, 0, landscape ? 20 : 40);
+    lv_obj_set_style_radius(grid, 0, 0);
+    lv_obj_set_scroll_dir(grid, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(grid, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_clear_flag(grid, LV_OBJ_FLAG_SCROLL_CHAIN_VER | LV_OBJ_FLAG_SCROLL_ELASTIC);
 
     for(i = 0; i < UI_THEME_COUNT; ++i) {
         lv_obj_t *card = lv_obj_create(grid);
@@ -1613,7 +1736,7 @@ static void shade_skin_picker_open(void)
                             (void *)(intptr_t)i);
 
         lv_obj_set_pos(swatch, 0, 0);
-        lv_obj_set_size(swatch, card_w, card_h - 56);
+        lv_obj_set_size(swatch, card_w, card_h - 66);
         lv_obj_set_style_radius(swatch, 16, 0);
         /* Fixed color: the preview must show each skin's own surface
          * regardless of the currently active theme. */
@@ -1626,14 +1749,16 @@ static void shade_skin_picker_open(void)
 
         name = shade_label(card, ui_tr(ui_theme_name(i)),
                            &lv_font_montserrat_16, 0xF2F5F8);
-        lv_obj_set_pos(name, 16, card_h - 44);
+        lv_obj_set_pos(name, 14, card_h - 56);
+        lv_obj_set_width(name, card_w - 28);
+        lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
 
         category = shade_label(card, i == UI_THEME_CUSTOM ? "custom.json" :
                                (i == 0 || i == 1 || i == UI_THEME_CHRISTMAS ||
-                                i == UI_THEME_IPHONE_GLASS ?
+                                (i == UI_THEME_IPHONE_GLASS || i == UI_THEME_LIQUID_GLASS || i == UI_THEME_EVA) ?
                                 ui_tr("Dark") : ui_tr("Light")),
                                &lv_font_montserrat_14, 0x8B98A8);
-        lv_obj_align(category, LV_ALIGN_TOP_RIGHT, -16, card_h - 42);
+        lv_obj_set_pos(category, 14, card_h - 28);
     }
 
     done = lv_obj_create(overlay);
@@ -1647,9 +1772,11 @@ static void shade_skin_picker_open(void)
     lv_obj_add_flag(done, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(done, shade_skin_done_event_cb, LV_EVENT_CLICKED,
                         NULL);
-    lv_obj_align(done, LV_ALIGN_BOTTOM_MID, 0, landscape ? -28 : -64);
+    lv_obj_align(done, LV_ALIGN_BOTTOM_MID, 0, landscape ? -12 : -64);
     done_label = shade_label(done, "Done", &lv_font_montserrat_18, 0xF2F5F8);
     lv_obj_center(done_label);
+    lv_obj_update_layout(grid);
+    lv_obj_scroll_to_view(lv_obj_get_child(grid, ui_theme_current()), LV_ANIM_OFF);
     lv_obj_move_foreground(overlay);
 }
 
@@ -1661,6 +1788,9 @@ static void shade_set_toggle_active(shade_toggle_t toggle, int active)
 
     if(!card || !lv_obj_is_valid(card)) {
         return;
+    }
+    if(ui_theme_current() == UI_THEME_LIQUID_GLASS) {
+        lv_obj_set_style_bg_opa(card, active ? 70 : 20, LV_STATE_USER_2);
     }
     if(active) {
         lv_obj_set_style_bg_color(card, lv_color_hex(0x203B32), 0);
@@ -1914,10 +2044,10 @@ static void shade_build_controls(void)
         shade_toggle_card_create(sheet, SHADE_TOGGLE_MUTE, 516, 315, 226,
                                  136);
 
-        shade_slider_card_create(sheet, ui_tr("Screen brightness"), 780, 165,
-                                 416, 136, 1);
-        shade_slider_card_create(sheet, ui_tr("Media volume"), 780, 315, 416,
-                                 136, 0);
+        shade_slider_card_create(sheet, ui_tr("Screen brightness"), 845, 176,
+                                 114, 254, 1);
+        shade_slider_card_create(sheet, ui_tr("Media volume"), 1008, 176, 114,
+                                 254, 0);
 
         {
             lv_obj_t *btn = lv_obj_create(sheet);
@@ -2014,10 +2144,10 @@ static void shade_build_controls(void)
         shade_toggle_card_create(sheet, SHADE_TOGGLE_MUTE, 290, 646, 250,
                                  158);
 
-        shade_slider_card_create(sheet, ui_tr("Screen brightness"), 28, 838,
-                                 512, 116, 1);
-        shade_slider_card_create(sheet, ui_tr("Media volume"), 28, 970, 512,
-                                 116, 0);
+        shade_slider_card_create(sheet, ui_tr("Screen brightness"), 128, 838,
+                                 114, 254, 1);
+        shade_slider_card_create(sheet, ui_tr("Media volume"), 326, 838, 114,
+                                 254, 0);
     }
 
     shade_refresh_controls();

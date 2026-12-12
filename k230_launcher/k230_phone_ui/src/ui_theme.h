@@ -6,9 +6,12 @@ extern "C" {
 #endif
 #define UI_THEME_CHRISTMAS 5
 #define UI_THEME_IPHONE_GLASS 6
-#define UI_THEME_BUILTIN_COUNT 7
-#define UI_THEME_CUSTOM 7
-#define UI_THEME_COUNT 8
+#define UI_THEME_LIQUID_GLASS 7
+#define UI_THEME_MARIO 8
+#define UI_THEME_EVA 9
+#define UI_THEME_BUILTIN_COUNT 10
+#define UI_THEME_CUSTOM 10
+#define UI_THEME_COUNT 11
 void ui_theme_init(void);
 int ui_theme_index(const char *id);
 const char *ui_theme_id(int index);

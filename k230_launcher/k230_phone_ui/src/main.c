@@ -1,5 +1,6 @@
 #include "ui_christmas.h"
 #include "ui_iphone_glass.h"
+#include "ui_retro_theme.h"
 #include <dirent.h>
 #include <errno.h>
 #include <ctype.h>
@@ -1899,6 +1900,12 @@ static void app_apply_theme_styles(int theme_index)
     ui_weather_apply_theme();
     ui_christmas_apply();
     ui_iphone_glass_apply();
+    ui_retro_theme_apply();
+    if(time_label && lv_obj_is_valid(time_label))
+        lv_obj_set_local_style_prop(time_label, LV_STYLE_TEXT_COLOR,
+            (lv_style_value_t){.color = ui_theme_current() == UI_THEME_MARIO ?
+                lv_color_hex(0xFFF4CC) : ui_theme_color(0xF2F5F8)}, 0);
+    ui_status_shade_theme_changed();
 }
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font,
@@ -4554,6 +4561,7 @@ static lv_obj_t *ensure_ui_stage(void)
         ui_stage_obj = lv_obj_create(app_screen);
         lv_obj_move_background(ui_stage_obj);
         ui_iphone_glass_wallpaper(ui_stage_obj);
+        ui_retro_theme_wallpaper(ui_stage_obj);
     }
     apply_ui_stage_transform();
     return ui_stage_obj;
@@ -5797,7 +5805,9 @@ static void status_audio_set_obj_visible(lv_obj_t *obj, int visible)
 static uint32_t status_theme_role(uint32_t color)
 {
     if(ui_theme_current() == UI_THEME_CHRISTMAS && color != 0xEF4D5A) return 0xF5A524;
-    if(ui_theme_current() == UI_THEME_IPHONE_GLASS && color != 0xEF4D5A) return 0xF2F5F8;
+    if(ui_theme_current() == UI_THEME_MARIO && color != 0xEF4D5A) return 0xFFD36C;
+    if(ui_theme_current() == UI_THEME_EVA && color != 0xEF4D5A) return 0x25C281;
+    if((ui_theme_current() == UI_THEME_IPHONE_GLASS || ui_theme_current() == UI_THEME_LIQUID_GLASS) && color != 0xEF4D5A) return 0xF2F5F8;
     switch(color) {
     case 0x8B949E:
         return 0x8B98A8;
@@ -6407,6 +6417,7 @@ static void create_status_bar(lv_obj_t *scr)
     status_bar_obj = bar;
     ui_christmas_status(bar);
     ui_iphone_glass_wallpaper(bar);
+    ui_retro_theme_status(bar);
     lv_obj_set_pos(bar, 0, 0);
     lv_obj_set_size(bar, display_logical_width(), STATUS_BAR_H);
     lv_obj_set_style_bg_color(bar, lv_color_hex(0x0B0D10), 0);
@@ -6417,6 +6428,9 @@ static void create_status_bar(lv_obj_t *scr)
 
     time_label = label(bar, "--:--", &lv_font_montserrat_20, 0xF2F5F8);
     lv_obj_align(time_label, LV_ALIGN_CENTER, 0, 0);
+    if(ui_theme_current() == UI_THEME_MARIO)
+        lv_obj_set_local_style_prop(time_label, LV_STYLE_TEXT_COLOR,
+            (lv_style_value_t){.color = lv_color_hex(0xFFF4CC)}, 0);
 
     status_group_obj = lv_obj_create(bar);
     lv_obj_set_size(status_group_obj, status_group_w, STATUS_BAR_ITEM_H);
@@ -6757,6 +6771,10 @@ static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
         ui_iphone_glass_font(ip_caption, &lv_font_montserrat_12);
         ui_christmas_font(home_summary_ip_label, &lv_font_montserrat_16, &lv_font_montserrat_12);
         ui_iphone_glass_font(home_summary_ip_label, &lv_font_montserrat_12);
+        lv_obj_set_style_text_font(ip_caption, &lv_font_montserrat_12, LV_STATE_USER_3);
+        lv_obj_set_style_text_font(home_summary_ip_label, &lv_font_montserrat_12, LV_STATE_USER_3);
+        ui_retro_theme_state(ip_caption);
+        ui_retro_theme_state(home_summary_ip_label);
     }
     lv_obj_set_width(home_summary_ip_label, w - (compact ? 68 : 100));
     lv_obj_set_style_text_align(home_summary_ip_label, LV_TEXT_ALIGN_RIGHT, 0);
@@ -6769,6 +6787,11 @@ static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
         lv_obj_set_style_height(summary, h + 24, LV_STATE_USER_2);
         ui_iphone_glass_state(summary);
         ui_iphone_glass_state(home_summary_ip_label);
+        lv_obj_set_style_width(home_summary_ip_label, w, LV_STATE_USER_3);
+        lv_obj_set_style_translate_y(home_summary_ip_label, 24, LV_STATE_USER_3);
+        lv_obj_set_style_height(summary, h + 24, LV_STATE_USER_3);
+        ui_retro_theme_state(summary);
+        ui_retro_theme_state(home_summary_ip_label);
     }
     if(!compact) {
         ui_weather_bind_summary(home_summary_weather_icon,
@@ -6907,6 +6930,7 @@ static void create_home(lv_obj_t *scr)
 
             home_time_label = NULL;
             ui_christmas_dashboard(dash);
+            ui_retro_theme_dashboard(dash);
             ui_iphone_glass_surface(dash, 0);
 
             lv_obj_t *kicker = label(dash, "T-DISPLAY-K230",
@@ -6916,12 +6940,17 @@ static void create_home(lv_obj_t *scr)
             ui_iphone_glass_font(kicker, &lv_font_montserrat_12);
             lv_obj_set_style_text_color(kicker, lv_color_hex(0xF5A524), LV_STATE_USER_1);
             ui_christmas_state(kicker);
+            lv_obj_set_style_text_opa(kicker, LV_OPA_TRANSP, LV_STATE_USER_3);
+            ui_retro_theme_state(kicker);
 
             lv_obj_t *name = label(dash, "K230", &lv_font_montserrat_40,
                                    0xF2F5F8);
             lv_obj_align(name, LV_ALIGN_TOP_LEFT, 22, 40);
             ui_christmas_font(name, &lv_font_montserrat_40, &lv_font_montserrat_32);
             ui_iphone_glass_font(name, &lv_font_montserrat_32);
+            lv_obj_set_style_text_font(name, &lv_font_montserrat_32, LV_STATE_USER_3);
+            lv_obj_set_style_translate_y(name, -13, LV_STATE_USER_3);
+            ui_retro_theme_state(name);
 
             date_label = label(dash, "--", &lv_font_montserrat_20, 0x8B98A8);
             lv_obj_set_width(date_label, left_w - 44);
@@ -6932,6 +6961,9 @@ static void create_home(lv_obj_t *scr)
             ui_christmas_font(date_label, &lv_font_montserrat_20, &lv_font_montserrat_16);
             ui_iphone_glass_font(date_label, &lv_font_montserrat_16);
             lv_obj_set_style_translate_y(date_label, -11, LV_STATE_USER_2);
+            lv_obj_set_style_translate_y(date_label, -11, LV_STATE_USER_3);
+            lv_obj_set_style_text_font(date_label, &lv_font_montserrat_16, LV_STATE_USER_3);
+            ui_retro_theme_state(date_label);
 
             home_summary_create(dash, 22, 122, left_w - 44, body_h - 130, 0);
             home_summary_refresh();
@@ -6946,10 +6978,17 @@ static void create_home(lv_obj_t *scr)
         lv_obj_set_style_radius(apps, 8, 0);
         lv_obj_set_style_pad_all(apps, app_pad, 0);
         ui_christmas_grid(apps);
+        ui_retro_theme_grid(apps);
         ui_iphone_glass_grid(apps);
         create_home_app_grid(apps, cols, tile_w, tile_h, gap_x, gap_y);
         home_apply_scroll_restore(apps);
         update_time_labels(NULL);
+        /* Resolve the translated date after replacing its placeholder so a
+         * first render and a live theme round trip choose the same font. */
+        if(date_label) {
+            lv_obj_set_style_text_font(date_label, &lv_font_montserrat_16, LV_STATE_USER_3);
+            ui_retro_theme_state(date_label);
+        }
         home_telemetry_timer = lv_timer_create(home_telemetry_timer_cb,
                                                3000, NULL);
         return;
@@ -6963,6 +7002,7 @@ static void create_home(lv_obj_t *scr)
         int tile_w = (logical_w - margin * 2 - 3 * 12) / 4;
         lv_obj_t *dash = panel(scr, margin, top, dash_w, dash_h);
         ui_christmas_dashboard(dash);
+        ui_retro_theme_dashboard(dash);
         ui_iphone_glass_surface(dash, 0);
 
         lv_obj_set_style_bg_color(dash, lv_color_hex(0x171F28), 0);
@@ -6998,6 +7038,12 @@ static void create_home(lv_obj_t *scr)
         lv_obj_set_width(home_summary_weather_city, dash_w - 220);
         lv_label_set_long_mode(home_summary_weather_city, LV_LABEL_LONG_DOT);
         lv_obj_align(home_summary_weather_city, LV_ALIGN_TOP_LEFT, 18, 135);
+        lv_obj_set_style_translate_y(home_summary_weather_icon, -6, LV_STATE_USER_3);
+        lv_obj_set_style_translate_y(home_summary_weather_temperature, -6, LV_STATE_USER_3);
+        lv_obj_set_style_translate_y(home_summary_weather_city, -8, LV_STATE_USER_3);
+        ui_retro_theme_state(home_summary_weather_icon);
+        ui_retro_theme_state(home_summary_weather_temperature);
+        ui_retro_theme_state(home_summary_weather_city);
 
         home_summary_refresh();
         ui_weather_bind_summary(home_summary_weather_icon,
@@ -7015,6 +7061,10 @@ static void create_home(lv_obj_t *scr)
     }
 
     update_time_labels(NULL);
+    if(date_label) {
+        lv_obj_set_style_text_font(date_label, &lv_font_montserrat_14, LV_STATE_USER_3);
+        ui_retro_theme_state(date_label);
+    }
     home_telemetry_timer = lv_timer_create(home_telemetry_timer_cb, 3000, NULL);
 }
 
