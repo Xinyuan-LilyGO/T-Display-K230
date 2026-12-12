@@ -217,6 +217,7 @@ set(K230_PHONE_UI_SOURCES
     ui_icons.c
     ui_icon_assets.c
     ui_prefs.c
+    ha_client.c
     ui_i18n.c
     ui_input.c
     ui_power_manager.c
@@ -495,6 +496,8 @@ target_link_libraries(${ui_target} PRIVATE
     avcodec
     avutil
     swscale
+    curl
+    cjson
     jpeg
     png
     z
