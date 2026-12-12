@@ -1,4 +1,5 @@
 #include "ui_christmas.h"
+#include "ui_iphone_glass.h"
 #include "ui_common.h"
 
 #include "ui_haptic.h"
@@ -884,6 +885,7 @@ lv_obj_t *ui_settings_nav_row(lv_obj_t *parent, int y, const char *symbol,
 
     ui_style_button(row);
     ui_christmas_radius(row, 8, 14);
+    ui_iphone_glass_surface(row, 0);
     lv_obj_set_pos(row, 24, y);
     lv_obj_set_size(row, row_w, 94);
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);

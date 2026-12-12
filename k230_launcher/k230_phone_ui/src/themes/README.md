@@ -18,3 +18,10 @@ Choose skin picker. It uses a pine green surface, burgundy status bar and
 red, green and gold ornaments. Snowflakes, trees and ornament frames are
 drawn with LVGL primitives and require no extra runtime assets. The theme
 id persisted in the settings is `christmas`.
+
+The built-in iPhone Glass skin is selected through Control center → Skin
+and persists as `ui.theme=iphone-glass`. It uses an original procedural
+blue-violet wallpaper, translucent cards and icon plates. The desktop's
+BATTERY and IP ADDRESS captions stay English in every language; their values
+continue to refresh. Wallpaper pixels are cached on first use (about 1.4 MB),
+with no additional file assets or network requests.

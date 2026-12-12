@@ -1,4 +1,5 @@
 #include "ui_christmas.h"
+#include "ui_iphone_glass.h"
 #include <dirent.h>
 #include <errno.h>
 #include <ctype.h>
@@ -1897,6 +1898,7 @@ static void app_apply_theme_styles(int theme_index)
     status_bar_update(NULL);
     ui_weather_apply_theme();
     ui_christmas_apply();
+    ui_iphone_glass_apply();
 }
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font,
@@ -4551,6 +4553,7 @@ static lv_obj_t *ensure_ui_stage(void)
     if(!ui_stage_obj) {
         ui_stage_obj = lv_obj_create(app_screen);
         lv_obj_move_background(ui_stage_obj);
+        ui_iphone_glass_wallpaper(ui_stage_obj);
     }
     apply_ui_stage_transform();
     return ui_stage_obj;
@@ -5794,6 +5797,7 @@ static void status_audio_set_obj_visible(lv_obj_t *obj, int visible)
 static uint32_t status_theme_role(uint32_t color)
 {
     if(ui_theme_current() == UI_THEME_CHRISTMAS && color != 0xEF4D5A) return 0xF5A524;
+    if(ui_theme_current() == UI_THEME_IPHONE_GLASS && color != 0xEF4D5A) return 0xF2F5F8;
     switch(color) {
     case 0x8B949E:
         return 0x8B98A8;
@@ -6402,6 +6406,7 @@ static void create_status_bar(lv_obj_t *scr)
     lv_obj_t *bar = lv_obj_create(scr);
     status_bar_obj = bar;
     ui_christmas_status(bar);
+    ui_iphone_glass_wallpaper(bar);
     lv_obj_set_pos(bar, 0, 0);
     lv_obj_set_size(bar, display_logical_width(), STATUS_BAR_H);
     lv_obj_set_style_bg_color(bar, lv_color_hex(0x0B0D10), 0);
@@ -6683,6 +6688,8 @@ static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
     if(!compact) {
         lv_obj_set_style_pad_column(battery_row, 28, LV_STATE_USER_1);
         ui_christmas_state(battery_row);
+        ui_iphone_glass_state(battery_row);
+        lv_obj_set_style_pad_column(battery_row, 28, LV_STATE_USER_2);
     }
     lv_obj_clear_flag(battery_row, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -6747,12 +6754,22 @@ static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
                                    0xF2F5F8);
     if(!compact) {
         ui_christmas_font(ip_caption, &lv_font_montserrat_14, &lv_font_montserrat_12);
+        ui_iphone_glass_font(ip_caption, &lv_font_montserrat_12);
         ui_christmas_font(home_summary_ip_label, &lv_font_montserrat_16, &lv_font_montserrat_12);
+        ui_iphone_glass_font(home_summary_ip_label, &lv_font_montserrat_12);
     }
     lv_obj_set_width(home_summary_ip_label, w - (compact ? 68 : 100));
     lv_obj_set_style_text_align(home_summary_ip_label, LV_TEXT_ALIGN_RIGHT, 0);
     lv_label_set_long_mode(home_summary_ip_label, LV_LABEL_LONG_CLIP);
     lv_obj_align(home_summary_ip_label, LV_ALIGN_TOP_RIGHT, 0, ip_y - 1);
+    if(compact) {
+        /* A separate value line fits long IPv4 addresses with large fonts. */
+        lv_obj_set_style_width(home_summary_ip_label, w, LV_STATE_USER_2);
+        lv_obj_set_style_translate_y(home_summary_ip_label, 28, LV_STATE_USER_2);
+        lv_obj_set_style_height(summary, h + 24, LV_STATE_USER_2);
+        ui_iphone_glass_state(summary);
+        ui_iphone_glass_state(home_summary_ip_label);
+    }
     if(!compact) {
         ui_weather_bind_summary(home_summary_weather_icon,
                                 home_summary_weather_temperature,
@@ -6866,6 +6883,13 @@ static void create_home(lv_obj_t *scr)
             app_pad = 0;
         }
 
+        /* Share three complete rows across skins. Keep row four below the
+         * viewport instead of covering its icons with a theme-specific footer. */
+        gap_y = (body_h - app_pad * 2 - tile_h * 3) / 2;
+        if(gap_y < 0) {
+            gap_y = 0;
+        }
+
         cols = grid_inner_w >= 740 ? 5 : 4;
         tile_w = (grid_inner_w - (cols - 1) * gap_x) / cols;
         if(tile_w < 96) {
@@ -6883,11 +6907,13 @@ static void create_home(lv_obj_t *scr)
 
             home_time_label = NULL;
             ui_christmas_dashboard(dash);
+            ui_iphone_glass_surface(dash, 0);
 
             lv_obj_t *kicker = label(dash, "T-DISPLAY-K230",
                                      &lv_font_montserrat_16, 0x8B98A8);
             lv_obj_align(kicker, LV_ALIGN_TOP_LEFT, 22, 16);
             ui_christmas_font(kicker, &lv_font_montserrat_16, &lv_font_montserrat_12);
+            ui_iphone_glass_font(kicker, &lv_font_montserrat_12);
             lv_obj_set_style_text_color(kicker, lv_color_hex(0xF5A524), LV_STATE_USER_1);
             ui_christmas_state(kicker);
 
@@ -6895,6 +6921,7 @@ static void create_home(lv_obj_t *scr)
                                    0xF2F5F8);
             lv_obj_align(name, LV_ALIGN_TOP_LEFT, 22, 40);
             ui_christmas_font(name, &lv_font_montserrat_40, &lv_font_montserrat_32);
+            ui_iphone_glass_font(name, &lv_font_montserrat_32);
 
             date_label = label(dash, "--", &lv_font_montserrat_20, 0x8B98A8);
             lv_obj_set_width(date_label, left_w - 44);
@@ -6903,6 +6930,8 @@ static void create_home(lv_obj_t *scr)
             lv_obj_set_style_translate_y(date_label, -11, LV_STATE_USER_1);
             ui_christmas_state(date_label);
             ui_christmas_font(date_label, &lv_font_montserrat_20, &lv_font_montserrat_16);
+            ui_iphone_glass_font(date_label, &lv_font_montserrat_16);
+            lv_obj_set_style_translate_y(date_label, -11, LV_STATE_USER_2);
 
             home_summary_create(dash, 22, 122, left_w - 44, body_h - 130, 0);
             home_summary_refresh();
@@ -6916,8 +6945,8 @@ static void create_home(lv_obj_t *scr)
         lv_obj_set_style_bg_opa(apps, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(apps, 8, 0);
         lv_obj_set_style_pad_all(apps, app_pad, 0);
-        lv_obj_set_style_pad_bottom(apps, 28, 0);
         ui_christmas_grid(apps);
+        ui_iphone_glass_grid(apps);
         create_home_app_grid(apps, cols, tile_w, tile_h, gap_x, gap_y);
         home_apply_scroll_restore(apps);
         update_time_labels(NULL);
@@ -6934,6 +6963,7 @@ static void create_home(lv_obj_t *scr)
         int tile_w = (logical_w - margin * 2 - 3 * 12) / 4;
         lv_obj_t *dash = panel(scr, margin, top, dash_w, dash_h);
         ui_christmas_dashboard(dash);
+        ui_iphone_glass_surface(dash, 0);
 
         lv_obj_set_style_bg_color(dash, lv_color_hex(0x171F28), 0);
         lv_obj_set_style_border_color(dash, lv_color_hex(0x293440), 0);
@@ -6979,6 +7009,7 @@ static void create_home(lv_obj_t *scr)
         lv_obj_set_style_bg_color(apps, lv_color_hex(0x0B0F14), 0);
         lv_obj_set_style_bg_opa(apps, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(apps, 8, 0);
+        ui_iphone_glass_surface(apps, 0);
         create_home_app_grid(apps, 4, tile_w, 106, 12, 6);
         home_apply_scroll_restore(apps);
     }

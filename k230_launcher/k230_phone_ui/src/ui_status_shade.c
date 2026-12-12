@@ -1629,7 +1629,8 @@ static void shade_skin_picker_open(void)
         lv_obj_set_pos(name, 16, card_h - 44);
 
         category = shade_label(card, i == UI_THEME_CUSTOM ? "custom.json" :
-                               (i == 0 || i == 1 || i == UI_THEME_CHRISTMAS ?
+                               (i == 0 || i == 1 || i == UI_THEME_CHRISTMAS ||
+                                i == UI_THEME_IPHONE_GLASS ?
                                 ui_tr("Dark") : ui_tr("Light")),
                                &lv_font_montserrat_14, 0x8B98A8);
         lv_obj_align(category, LV_ALIGN_TOP_RIGHT, -16, card_h - 42);

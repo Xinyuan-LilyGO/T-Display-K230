@@ -1,5 +1,6 @@
 #include "ui_theme.h"
 #include "ui_christmas.h"
+#include "ui_iphone_glass.h"
 
 #include "ui_settings.h"
 
@@ -700,6 +701,8 @@ void ui_settings_create(lv_obj_t *scr)
     ui_create_header(scr, "Settings");
     body = ui_page_body(scr, 144);
     settings_body = body;
+    lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_STATE_USER_2);
+    ui_iphone_glass_state(body);
     lv_obj_set_style_bg_color(body, lv_color_hex(0x0B1016), 0);
 
     y = settings_section_header(body, y, "Connections",

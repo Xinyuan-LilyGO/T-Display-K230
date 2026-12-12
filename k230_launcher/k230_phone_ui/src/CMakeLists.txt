@@ -212,6 +212,7 @@ set(RADIOLIB_REQUIRED_SOURCES
 )
 
 set(K230_PHONE_UI_SOURCES
+    ui_iphone_glass.c
     ui_christmas.c
     ui_theme.c
     ui_theme_config.c

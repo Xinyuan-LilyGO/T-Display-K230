@@ -185,21 +185,9 @@ static void grid_draw(lv_event_t *event)
     rect(lv_event_get_layer(event), a.x1, a.y1, lv_area_get_width(&a),
          lv_area_get_height(&a), 16, 0x112C22, 0x2E503D, 1, LV_OPA_COVER);
 }
-static void grid_footer(lv_event_t *event)
-{
-    if(ui_theme_current() != UI_THEME_CHRISTMAS) return;
-    lv_area_t a;
-    lv_obj_get_coords(lv_event_get_target(event), &a);
-    lv_layer_t *l = lv_event_get_layer(event);
-    rect(l, a.x1+1, a.y2-27, lv_area_get_width(&a)-2, 27, 0,
-         0x112C22, 0, 0, LV_OPA_COVER);
-    rect(l, a.x1, a.y1, lv_area_get_width(&a), lv_area_get_height(&a),
-         16, 0, 0x2E503D, 1, LV_OPA_TRANSP);
-}
 void ui_christmas_grid(lv_obj_t *obj)
 {
     lv_obj_add_event_cb(obj, grid_draw, LV_EVENT_DRAW_MAIN, NULL);
-    lv_obj_add_event_cb(obj, grid_footer, LV_EVENT_DRAW_POST, NULL);
 }
 
 /* Small, object-owned style bindings keep geometry and typography reversible

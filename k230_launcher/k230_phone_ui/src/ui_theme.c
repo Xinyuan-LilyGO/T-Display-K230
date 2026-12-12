@@ -29,6 +29,7 @@ static const theme_meta_t theme_meta[UI_THEME_COUNT] = {
     {"mint", "Mint Green"},
     {"sakura", "Sakura Pink"},
     {"christmas", "Christmas"},
+    {"iphone-glass", "iPhone Glass"},
     {"custom", "Custom"},
 };
 
@@ -104,8 +105,19 @@ static const theme_map_t christmas_map[] = {
     {0x687582, 0x648774},
 };
 
+/* Blue-violet neutral chrome keeps other pages readable over the wallpaper. */
+static const theme_map_t iphone_glass_map[] = {
+    {0x0B0F14, 0x1B1E4E}, {0x0B0D10, 0x191C46}, {0x05070A, 0x171A40},
+    {0x171F28, 0x303A6B}, {0x171B20, 0x303A6B}, {0x151B22, 0x303A6B},
+    {0x101820, 0x303A6B}, {0x293440, 0x7A8FB7}, {0x25303A, 0x7A8FB7},
+    {0x2A3037, 0x7A8FB7}, {0xF2F5F8, 0xF0F5FF}, {0x8B98A8, 0xC7D7F4},
+    {0x9AA4AF, 0xC7D7F4}, {0x25C281, 0xA8E9FF}, {0xC0CCD9, 0xDCE8FF},
+    {0x222832, 0x303A6B}, {0x2D3744, 0x48639A}, {0x1B2631, 0x2C3B70},
+    {0x203B32, 0x416CAB}, {0x2B3642, 0x607DB0}, {0x687582, 0x8A9EC5},
+};
+
 static const theme_map_t *theme_maps[UI_THEME_COUNT] = {
-    NULL, midnight_map, cloud_map, mint_map, sakura_map, christmas_map,
+    NULL, midnight_map, cloud_map, mint_map, sakura_map, christmas_map, iphone_glass_map,
 };
 static const size_t theme_map_counts[UI_THEME_COUNT] = {
     0,
@@ -114,6 +126,7 @@ static const size_t theme_map_counts[UI_THEME_COUNT] = {
     sizeof(mint_map) / sizeof(mint_map[0]),
     sizeof(sakura_map) / sizeof(sakura_map[0]),
     sizeof(christmas_map) / sizeof(christmas_map[0]),
+    sizeof(iphone_glass_map) / sizeof(iphone_glass_map[0]),
 };
 
 /* Tracked object colors: one entry per (object, selector, property). */

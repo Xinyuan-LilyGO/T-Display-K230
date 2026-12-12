@@ -24,7 +24,7 @@ def skin_shape_svg(name: str) -> bytes:
     elif name == "cloud":
         shape = '<rect x="2" y="2" width="92" height="92" rx="22"/>'
     elif name == "mint":
-        shape = '<polygon points="19,0 96,0 77,96 0,96"/>'
+        shape = '<rect x="2" y="2" width="92" height="92" rx="26"/>'
     else:
         shape = '<ellipse cx="48" cy="48" rx="43" ry="45"/>'
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" '
@@ -77,8 +77,8 @@ def skin_outline_svg(name: str) -> bytes:
             '<rect x="5" y="5" width="86" height="86" rx="18"/>',
         ),
         "mint": (
-            '<polygon points="19,0 96,0 77,96 0,96"/>',
-            '<polygon points="22,3 92,3 74,93 4,93"/>',
+            '<rect x="2" y="2" width="92" height="92" rx="26"/>',
+            '<rect x="5" y="5" width="86" height="86" rx="23"/>',
         ),
     }[name]
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" '
