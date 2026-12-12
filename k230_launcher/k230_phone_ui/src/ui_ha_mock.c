@@ -16,7 +16,7 @@ static ha_client_connection_t connection;
 static ha_client_error_t snapshot_error;
 static int stale = 1;
 #ifdef UI_HA_TESTING
-static int force_offline, force_unavailable;
+static int force_offline, force_unavailable, force_reorder;
 #endif
 static struct {
     ha_client_request_result_t result;
@@ -84,7 +84,8 @@ ha_client_error_t ha_client_get_snapshot(ha_client_snapshot_t *out)
 {
 #ifdef UI_HA_TESTING
     if(__atomic_exchange_n(&force_offline, 0, __ATOMIC_RELAXED)) { stale = 1; connection = HA_CLIENT_CONNECTION_OFFLINE; snapshot_error = HA_CLIENT_ERROR_NETWORK; version++; }
-    if(__atomic_exchange_n(&force_unavailable, 0, __ATOMIC_RELAXED)) { entities[0].available = false; version++; }
+    if(__atomic_exchange_n(&force_unavailable, 0, __ATOMIC_RELAXED)) { for(size_t i = 0; i < entity_count; i++) if(!strcmp(entities[i].entity_id, "light.living_main")) entities[i].available = false; version++; }
+    if(__atomic_exchange_n(&force_reorder, 0, __ATOMIC_RELAXED)) { ha_client_entity_t temp = entities[0]; entities[0] = entities[5]; entities[5] = temp; version++; }
 #endif
     memset(out, 0, sizeof(*out));
     out->connection = connection; out->version = version; out->config_generation = generation;
@@ -153,6 +154,7 @@ ha_client_error_t ha_client_set_selected_entities(const ha_client_selected_entit
 const char *ha_client_error_string(ha_client_error_t e) { (void)e; return "Demo error"; }
 #ifdef UI_HA_TESTING
 /* Only called by tests while the backend is idle. */
+void ui_ha_mock_reorder(void) { __atomic_store_n(&force_reorder, 1, __ATOMIC_RELAXED); }
 void ui_ha_mock_offline(void) { __atomic_store_n(&force_offline, 1, __ATOMIC_RELAXED); }
 void ui_ha_mock_unavailable(void) { __atomic_store_n(&force_unavailable, 1, __ATOMIC_RELAXED); }
 #endif
