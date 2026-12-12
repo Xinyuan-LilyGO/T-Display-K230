@@ -117,6 +117,7 @@ static void add_entity(unsigned index, const char *name, const char *room)
     click("Save card");
 }
 extern void ui_ha_mock_offline(void);
+extern void ui_ha_mock_reorder(void);
 extern void ui_ha_mock_unavailable(void);
 int main(void)
 {
@@ -171,6 +172,11 @@ int main(void)
     lv_dropdown_set_selected(entity_select, 1); lv_obj_send_event(entity_select, LV_EVENT_VALUE_CHANGED, NULL);
     click("Save card"); assert(!strcmp(draft.cards[0].label, "Renamed"));
     click("Remove"); assert(draft.count == 3); click("Cancel"); assert(state.cards.count == 4);
+    click("Edit panel"); click("Edit");
+    char stable_id[HA_CLIENT_ENTITY_ID_MAX]; snprintf(stable_id, sizeof(stable_id), "%s", card_draft.entity_id);
+    ui_ha_mock_reorder(); tick(500);
+    lv_dropdown_set_selected(entity_select, 0); lv_obj_send_event(entity_select, LV_EVENT_VALUE_CHANGED, NULL);
+    assert(!strcmp(card_draft.entity_id, stable_id)); click("Save card"); click("Cancel");
     /* Reopening restores the saved layout and keeps the worker/request alive. */
     ui_home_assistant_cleanup(); lv_obj_clean(lv_screen_active());
     ui_home_assistant_create(lv_screen_active()); tick(300); assert(state.cards.count == 4);

@@ -14,7 +14,7 @@ static lv_obj_t *root, *content, *status_label, *connection_label, *editor;
 static lv_obj_t *entity_select, *name_button, *room_button;
 static lv_timer_t *timer;
 static int server_page, editing, edit_index = -1, editor_entity_count;
-static size_t *editor_entities;
+static char (*editor_entities)[HA_CLIENT_ENTITY_ID_MAX];
 static ui_ha_card_t card_draft;
 static char room_filter[UI_HA_ROOM_MAX];
 static char draft_url[HA_CLIENT_URL_MAX], draft_token[HA_CLIENT_TOKEN_MAX];
@@ -228,7 +228,7 @@ static void entity_cb(lv_event_t *e)
 {
     unsigned index = lv_dropdown_get_selected(lv_event_get_target(e));
     if(index < (unsigned)editor_entity_count) {
-        const char *id = editor_entities[index] == SIZE_MAX ? draft.cards[edit_index].entity_id : state.entities[editor_entities[index]].entity_id;
+        const char *id = editor_entities[index];
         snprintf(card_draft.entity_id, sizeof(card_draft.entity_id), "%s", id);
     }
 }
@@ -268,7 +268,7 @@ static void render_editor(void)
     unsigned selected = 0;
     editor_entity_count = 0;
     if(options && editor_entities && card_draft.entity_id[0] && !find_entity(card_draft.entity_id)) {
-        editor_entities[editor_entity_count++] = SIZE_MAX;
+        snprintf(editor_entities[editor_entity_count++], HA_CLIENT_ENTITY_ID_MAX, "%s", card_draft.entity_id);
         used = (size_t)snprintf(options, option_bytes, "%s (%s)", ui_tr("Entity missing"), card_draft.entity_id);
     }
     if(options && editor_entities) for(size_t i = 0; i < state.entity_count; i++) {
@@ -278,7 +278,7 @@ static void render_editor(void)
             if((int)j != edit_index && !strcmp(draft.cards[j].entity_id, entity->entity_id)) duplicate = 1;
         if(duplicate) continue;
         if(!strcmp(entity->entity_id, card_draft.entity_id)) selected = (unsigned)editor_entity_count;
-        editor_entities[editor_entity_count++] = i;
+        snprintf(editor_entities[editor_entity_count++], HA_CLIENT_ENTITY_ID_MAX, "%s", entity->entity_id);
         /* HA names are data: avoid dropdown delimiter injection. */
         char name[HA_CLIENT_NAME_MAX];
         snprintf(name, sizeof(name), "%s", entity->name);
@@ -294,7 +294,7 @@ static void render_editor(void)
     lv_obj_set_style_text_font(entity_select, ui_font_for_text("实体", &lv_font_montserrat_16), 0);
     lv_dropdown_set_options(entity_select, used ? options : ui_tr("No entities available"));
     lv_dropdown_set_selected(entity_select, selected);
-    if(editor_entity_count && editor_entities[selected] != SIZE_MAX) snprintf(card_draft.entity_id, sizeof(card_draft.entity_id), "%s", state.entities[editor_entities[selected]].entity_id);
+    if(editor_entity_count) snprintf(card_draft.entity_id, sizeof(card_draft.entity_id), "%s", editor_entities[selected]);
     if(!editor_entity_count) lv_obj_add_state(entity_select, LV_STATE_DISABLED);
     lv_obj_add_event_cb(entity_select, entity_cb, LV_EVENT_VALUE_CHANGED, NULL);
     free(options);
