@@ -530,6 +530,8 @@ target_link_libraries(${ui_target} PRIVATE
     avcodec
     avutil
     swscale
+    curl
+    cjson
     jpeg
     png
     z
