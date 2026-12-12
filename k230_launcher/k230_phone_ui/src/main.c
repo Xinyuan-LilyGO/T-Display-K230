@@ -6351,15 +6351,37 @@ static void status_bar_relayout(void)
 
 void app_set_status_bar_shade_overlay(int active)
 {
+    lv_obj_t *parent;
+
     status_bar_shade_overlay = active ? 1 : 0;
     if(!status_bar_obj || !lv_obj_is_valid(status_bar_obj)) {
         return;
     }
-    if(status_bar_shade_overlay || current_page == PAGE_DISPLAY_TEST) {
+    /* The shade lives above the screen on layer_top. Lift the existing bar
+     * alongside it, keeping the same clock, icons and theme tracking, then
+     * restore the launcher parent after the shade has gone away. */
+    parent = status_bar_shade_overlay ? lv_layer_top() : ui_stage_obj;
+    if(parent && lv_obj_get_parent(status_bar_obj) != parent) {
+        lv_obj_set_parent(status_bar_obj, parent);
+        lv_obj_set_pos(status_bar_obj, 0, 0);
+    }
+    if(!status_bar_shade_overlay && current_page == PAGE_DISPLAY_TEST) {
         lv_obj_add_flag(status_bar_obj, LV_OBJ_FLAG_HIDDEN);
     } else {
+        update_time_labels(NULL);
+        status_bar_relayout();
         lv_obj_clear_flag(status_bar_obj, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(status_bar_obj);
+    }
+}
+
+static void status_bar_make_passive(lv_obj_t *obj)
+{
+    /* Hit testing must reach the shade underneath, including when a drag
+     * starts over an icon. These status widgets have no click actions. */
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    for(uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
+        status_bar_make_passive(lv_obj_get_child(obj, i));
     }
 }
 
@@ -6403,6 +6425,8 @@ static void create_status_bar(lv_obj_t *scr)
                            0x8B949E, LV_SCALE_NONE, &status_ble_label);
     status_battery_item(status_group_obj);
 
+    status_bar_make_passive(bar);
+    update_time_labels(NULL);
     status_bar_update(NULL);
     status_bar_relayout();
 }
@@ -6516,7 +6540,7 @@ static void set_launcher_chrome(page_id_t page)
     status_bar_update(NULL);
 
     if(status_bar_obj) {
-        if(page == PAGE_DISPLAY_TEST) {
+        if(page == PAGE_DISPLAY_TEST && !status_bar_shade_overlay) {
             lv_obj_add_flag(status_bar_obj, LV_OBJ_FLAG_HIDDEN);
         } else {
             lv_obj_clear_flag(status_bar_obj, LV_OBJ_FLAG_HIDDEN);

@@ -103,6 +103,11 @@ static lv_obj_t *shade_sheet;
 static lv_obj_t *shade_scrim;
 static lv_timer_t *shade_refresh_timer;
 static lv_anim_t shade_slide_anim;
+static int32_t shade_drag_press_y;
+static int32_t shade_drag_press_sheet_y;
+static int32_t shade_drag_last_y;
+static int shade_drag_active;
+static int shade_drag_moved;
 
 /* worker thread */
 #define SHADE_WORKER_QUEUE_MAX 4
@@ -123,8 +128,6 @@ static lv_obj_t *brightness_slider;
 static lv_obj_t *brightness_value_label;
 static lv_obj_t *volume_slider;
 static lv_obj_t *volume_value_label;
-static lv_obj_t *shade_time_label;
-static lv_obj_t *shade_battery_label;
 static int shade_muted;
 static int shade_mute_saved_volume;
 static int toggle_busy[SHADE_TOGGLE_COUNT];
@@ -517,24 +520,6 @@ static void shade_format_time(char *buf, size_t len)
     snprintf(buf, len, "%02d:%02d", tm_now.tm_hour, tm_now.tm_min);
 }
 
-static void shade_update_battery(void)
-{
-    int soc = -1;
-    char text[24];
-
-    if(!shade_battery_label || !lv_obj_is_valid(shade_battery_label)) {
-        return;
-    }
-    /* Use the status-bar probe cache: a direct I2C read here blocks the
-     * LVGL thread for hundreds of milliseconds on this platform. */
-    if(app_get_battery_soc_cached(&soc) == 0 && soc >= 0 && soc <= 100) {
-        snprintf(text, sizeof(text), "%d%%", soc);
-    } else {
-        snprintf(text, sizeof(text), "%s", "--");
-    }
-    lv_label_set_text(shade_battery_label, text);
-}
-
 /* ---------------- toast ---------------- */
 
 static void shade_toast_close(void)
@@ -605,28 +590,8 @@ static void shade_slide_anim_exec(void *var, int32_t value)
 
 static void shade_close_anim_ready(lv_anim_t *anim)
 {
-    lv_obj_t *sheet = shade_sheet;
-    lv_obj_t *scrim = shade_scrim;
-
     (void)anim;
-    shade_animating = 0;
-    shade_open_kind = SHADE_KIND_NONE;
-    shade_sheet_kind = SHADE_KIND_NONE;
-    app_set_status_bar_shade_overlay(0);
-    if(shade_refresh_timer) {
-        lv_timer_delete(shade_refresh_timer);
-        shade_refresh_timer = NULL;
-    }
-    if(scrim && lv_obj_is_valid(scrim)) {
-        lv_obj_delete(scrim);
-    }
-    shade_scrim = NULL;
-    if(sheet && lv_obj_is_valid(sheet)) {
-        lv_obj_delete(sheet);
-    }
-    shade_sheet = NULL;
-    shade_toast_close();
-    ui_notification_mark_read();
+    ui_status_shade_force_close();
 }
 
 static void shade_animate_close(void)
@@ -685,7 +650,6 @@ void ui_status_shade_force_close(void)
     shade_animating = 0;
     shade_open_kind = SHADE_KIND_NONE;
     shade_sheet_kind = SHADE_KIND_NONE;
-    app_set_status_bar_shade_overlay(0);
     if(shade_scrim && lv_obj_is_valid(shade_scrim)) {
         lv_obj_delete(shade_scrim);
     }
@@ -694,11 +658,25 @@ void ui_status_shade_force_close(void)
         lv_obj_delete(shade_sheet);
     }
     shade_sheet = NULL;
+    /* Both animated and forced close must forget every deleted widget:
+     * LVGL can reuse their addresses for a different panel on the next pull. */
+    memset(toggle_card, 0, sizeof(toggle_card));
+    memset(toggle_status, 0, sizeof(toggle_status));
     notif_list = NULL;
     notif_count_label = NULL;
     notif_time_label = NULL;
     brightness_slider = NULL;
+    brightness_value_label = NULL;
     volume_slider = NULL;
+    volume_value_label = NULL;
+    shade_drag_active = 0;
+    shade_drag_moved = 0;
+    pthread_mutex_lock(&gesture_lock);
+    gesture.tracking = 0;
+    gesture.claimed = 0;
+    gesture.release_pending = 0;
+    pthread_mutex_unlock(&gesture_lock);
+    app_set_status_bar_shade_overlay(0);
     ui_notification_mark_read();
 }
 
@@ -809,11 +787,17 @@ static lv_obj_t *shade_label(lv_obj_t *parent, const char *text,
     return ui_label(parent, text, font, color);
 }
 
-static int32_t shade_drag_press_y;
-static int32_t shade_drag_press_sheet_y;
-static int32_t shade_drag_last_y;
-static int shade_drag_active;
-static int shade_drag_moved;
+static lv_obj_t *shade_clock_create(lv_obj_t *parent)
+{
+    char text[24];
+
+    /* Populate before the first frame rather than waiting for the refresh
+     * timer, which only starts after the opening animation completes. */
+    shade_format_time(text, sizeof(text));
+    notif_time_label = shade_label(parent, text, &lv_font_montserrat_36,
+                                   0xF2F5F8);
+    return notif_time_label;
+}
 
 static int shade_close_drag_px(void)
 {
@@ -911,11 +895,8 @@ static void shade_make_scrim(void)
 static lv_obj_t *shade_sheet_begin(void)
 {
     lv_obj_t *sheet = lv_obj_create(lv_layer_top());
-    lv_obj_t *strip;
-    lv_obj_t *label;
 
     shade_sheet = sheet;
-    app_set_status_bar_shade_overlay(1);
     lv_obj_set_pos(sheet, 0, -shade_sheet_height());
     lv_obj_set_size(sheet, shade_sheet_width(), shade_sheet_height());
     lv_obj_set_style_bg_color(sheet, lv_color_hex(0x0B0F14), 0);
@@ -936,25 +917,10 @@ static lv_obj_t *shade_sheet_begin(void)
     lv_obj_add_event_cb(sheet, shade_sheet_drag_event_cb, LV_EVENT_PRESS_LOST,
                         NULL);
 
-    /* status strip inside the sheet */
-    strip = lv_obj_create(sheet);
-    lv_obj_set_pos(strip, 0, 0);
-    lv_obj_set_size(strip, shade_sheet_width(), 48);
-    lv_obj_set_style_bg_color(strip, lv_color_hex(0x0B0D10), 0);
-    lv_obj_set_style_bg_opa(strip, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(strip, 0, 0);
-    lv_obj_set_style_pad_all(strip, 0, 0);
-    lv_obj_clear_flag(strip, LV_OBJ_FLAG_SCROLLABLE);
-
-    label = shade_label(strip, "--:--", &lv_font_montserrat_20, 0xF2F5F8);
-    shade_time_label = label;
-    lv_obj_align(label, LV_ALIGN_CENTER, 0, 0);
-
-    label = shade_label(strip, "--", &lv_font_montserrat_20, 0xF2F5F8);
-    shade_battery_label = label;
-    lv_obj_align(label, LV_ALIGN_RIGHT_MID, -28, 0);
-
     shade_make_scrim();
+    /* Fixed screen chrome, above both sheet and scrim, from the first pull
+     * frame through the last closing frame. No duplicate strip in the sheet. */
+    app_set_status_bar_shade_overlay(1);
     return sheet;
 }
 
@@ -1124,9 +1090,7 @@ static void shade_build_notifications(void)
 
     shade_sheet_kind = SHADE_KIND_NOTIFICATIONS;
     if(landscape) {
-        label = shade_label(sheet, "--:--", &lv_font_montserrat_36,
-                            0xF2F5F8);
-        notif_time_label = label;
+        label = shade_clock_create(sheet);
         lv_obj_set_pos(label, 36, 92);
 
         label = shade_label(sheet, "", &lv_font_montserrat_14, 0x8B98A8);
@@ -1179,9 +1143,7 @@ static void shade_build_notifications(void)
         lv_obj_set_scroll_dir(notif_list, LV_DIR_VER);
         lv_obj_set_scrollbar_mode(notif_list, LV_SCROLLBAR_MODE_AUTO);
     } else {
-        label = shade_label(sheet, "--:--", &lv_font_montserrat_36,
-                            0xF2F5F8);
-        notif_time_label = label;
+        label = shade_clock_create(sheet);
         lv_obj_set_pos(label, 32, 104);
 
         label = shade_label(sheet, "", &lv_font_montserrat_14, 0x8B98A8);
@@ -1926,9 +1888,7 @@ static void shade_build_controls(void)
 
     shade_sheet_kind = SHADE_KIND_CONTROLS;
     if(landscape) {
-        label = shade_label(sheet, "--:--", &lv_font_montserrat_36,
-                            0xF2F5F8);
-        notif_time_label = label;
+        label = shade_clock_create(sheet);
         lv_obj_set_pos(label, 36, 92);
 
         label = shade_label(sheet, "Control center", &lv_font_montserrat_20,
@@ -1993,9 +1953,7 @@ static void shade_build_controls(void)
             lv_obj_center(label);
         }
     } else {
-        label = shade_label(sheet, "--:--", &lv_font_montserrat_36,
-                            0xF2F5F8);
-        notif_time_label = label;
+        label = shade_clock_create(sheet);
         lv_obj_set_pos(label, 32, 104);
 
         label = shade_label(sheet, "", &lv_font_montserrat_14, 0x8B98A8);
@@ -2084,13 +2042,9 @@ static void shade_refresh_timer_cb(lv_timer_t *timer)
         return;
     }
     shade_format_time(text, sizeof(text));
-    if(shade_time_label && lv_obj_is_valid(shade_time_label)) {
-        lv_label_set_text(shade_time_label, text);
-    }
     if(notif_time_label && lv_obj_is_valid(notif_time_label)) {
         lv_label_set_text(notif_time_label, text);
     }
-    shade_update_battery();
     shade_refresh_content();
 }
 
