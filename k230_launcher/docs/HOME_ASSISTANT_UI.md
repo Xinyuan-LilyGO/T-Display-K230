@@ -9,6 +9,13 @@ already selected entities, and retains missing selections until explicitly rebou
 or removed. Card controls are generated from capability bits and present numeric
 attributes; zero is a valid brightness, cover position or temperature.
 
+Entity and room popup lists are bounded to their control width and half the
+display height (at most 320 px). Native options stay on one line to preserve
+LVGL row hit testing; long names and IDs can scroll horizontally as well as
+vertically. A separate bounded detail panel wraps the complete selected name
+and ID, with vertical scrolling for long records. Only the closed selector's
+caption is shortened, on a UTF-8 boundary; the ID used for binding stays intact.
+
 The Panel tab supports adding, renaming, removing and rebinding cards, assigning
 local room names, room filtering, and saving/cancelling a panel draft. Room labels
 are UI metadata because core API v1 does not expose HA areas. Selected IDs are

@@ -11,11 +11,12 @@
 static ui_ha_view_t state;
 static ui_ha_cards_t draft;
 static lv_obj_t *root, *content, *status_label, *connection_label, *editor;
-static lv_obj_t *entity_select, *name_button, *room_button;
+static lv_obj_t *entity_select, *entity_details, *name_button, *room_button;
 static lv_timer_t *timer;
 static int server_page, editing, edit_index = -1, editor_entity_count;
 static char (*editor_entities)[HA_CLIENT_ENTITY_ID_MAX];
 static ui_ha_card_t card_draft;
+static char entity_caption[HA_CLIENT_NAME_MAX + 4];
 static char room_filter[UI_HA_ROOM_MAX];
 static char draft_url[HA_CLIENT_URL_MAX], draft_token[HA_CLIENT_TOKEN_MAX];
 static char notice[192];
@@ -85,7 +86,7 @@ static int controls_enabled(const ha_client_entity_t *entity)
 static void close_editor(void)
 {
     if(editor) lv_obj_delete(editor);
-    editor = entity_select = name_button = room_button = NULL;
+    editor = entity_select = entity_details = name_button = room_button = NULL;
     free(editor_entities);
     editor_entities = NULL;
 }
@@ -224,12 +225,61 @@ static void card_text_cb(lv_event_t *e)
     cfg.submit_cb = is_room ? card_room_submit : card_name_submit;
     ui_input_dialog_open(&cfg);
 }
+static void update_entity_details(void)
+{
+    if(!entity_details) return;
+    const ha_client_entity_t *entity = find_entity(card_draft.entity_id);
+    const char *name = entity ? entity->name : ui_tr("Entity missing");
+    lv_label_set_text_fmt(entity_details, "%s\n%s", name, card_draft.entity_id);
+    lv_obj_set_style_text_font(entity_details, ui_font_for_text(name, &lv_font_montserrat_16), 0);
+    lv_obj_scroll_to_y(lv_obj_get_parent(entity_details), 0, LV_ANIM_OFF);
+    /* The closed native dropdown otherwise paints long text over its arrow.
+     * Only its caption is shortened; options, details and IDs stay complete. */
+    char *caption = entity_caption;
+    snprintf(caption, sizeof(entity_caption), "%s", name);
+    for(char *p = caption; *p; p++) if(*p == '\n' || *p == '\r') *p = ' ';
+    size_t length = strlen(caption);
+    const lv_font_t *font = lv_obj_get_style_text_font(entity_select, 0);
+    lv_point_t size;
+    lv_text_get_size(&size, caption, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_EXPAND);
+    int max_w = lv_obj_get_content_width(entity_select) - 32;
+    while(length && size.x > max_w) {
+        do { length--; } while(length && ((unsigned char)caption[length] & 0xC0) == 0x80);
+        memcpy(caption + length, "...", 4);
+        lv_text_get_size(&size, caption, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_EXPAND);
+    }
+    /* lv_dropdown_set_text borrows this storage, including after callbacks. */
+    lv_dropdown_set_text(entity_select, caption);
+    lv_obj_invalidate(entity_select);
+}
+static void constrain_dropdown(lv_obj_t *dropdown)
+{
+    lv_obj_t *list = lv_dropdown_get_list(dropdown);
+    /* lv_dropdown_open resets width to LV_SIZE_CONTENT. A style maximum
+     * survives that reset. Keep one physical line per option: wrapping the
+     * native label would break LVGL's row-to-option hit testing. */
+    lv_obj_set_style_max_width(list, lv_obj_get_width(dropdown), 0);
+    int max_h = ui_screen_height() / 2;
+    if(max_h > 320) max_h = 320;
+    lv_obj_set_style_max_height(list, max_h, 0);
+    lv_obj_set_scroll_dir(list, LV_DIR_ALL);
+    lv_obj_set_style_bg_color(list, lv_color_hex(0x151B22), 0);
+    lv_obj_set_style_text_color(list, lv_color_hex(0xF2F5F8), 0);
+    lv_obj_set_style_border_color(list, lv_color_hex(0x25303A), 0);
+    lv_obj_set_style_text_font(list, ui_font_for_text("实体", &lv_font_montserrat_16), 0);
+    lv_obj_set_style_text_line_space(list, 24, 0);
+    lv_obj_set_style_bg_color(list, lv_color_hex(0x25C281), LV_PART_SELECTED | LV_STATE_CHECKED);
+    lv_obj_set_style_text_color(list, lv_color_hex(0x0B0F14), LV_PART_SELECTED | LV_STATE_CHECKED);
+    lv_obj_set_style_text_font(list, ui_font_for_text("实体", &lv_font_montserrat_16), LV_PART_SELECTED);
+    lv_obj_set_style_text_line_space(list, 24, LV_PART_SELECTED);
+}
 static void entity_cb(lv_event_t *e)
 {
     unsigned index = lv_dropdown_get_selected(lv_event_get_target(e));
     if(index < (unsigned)editor_entity_count) {
         const char *id = editor_entities[index];
         snprintf(card_draft.entity_id, sizeof(card_draft.entity_id), "%s", id);
+        update_entity_details();
     }
 }
 static void editor_done_cb(lv_event_t *e)
@@ -257,7 +307,7 @@ static void render_editor(void)
     lv_obj_set_style_pad_all(editor, 16, 0);
     int w = ui_screen_width() - 96;
     if(w > 760) w = 760;
-    lv_obj_t *box = ui_panel(editor, 0, 0, w, 370);
+    lv_obj_t *box = ui_panel(editor, 0, 0, w, 460);
     lv_obj_center(box);
     text(box, edit_index < 0 ? "Add card" : "Edit card", 0, 0, w - 36, 22, 0xF2F5F8);
     text(box, "Entity", 0, 40, w - 36, 16, 0x9AA4AF);
@@ -297,12 +347,20 @@ static void render_editor(void)
     if(editor_entity_count) snprintf(card_draft.entity_id, sizeof(card_draft.entity_id), "%s", editor_entities[selected]);
     if(!editor_entity_count) lv_obj_add_state(entity_select, LV_STATE_DISABLED);
     lv_obj_add_event_cb(entity_select, entity_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    /* Resolve the explicit control width before sizing its screen-level list. */
+    lv_obj_update_layout(entity_select);
+    constrain_dropdown(entity_select);
     free(options);
-    name_button = button(box, card_draft.label[0] ? card_draft.label : "Card name: use entity name", 0, 128, w - 36, card_text_cb, 0, 0);
-    room_button = button(box, card_draft.room[0] ? card_draft.room : "Room: Unassigned", 0, 190, w - 36, card_text_cb, 1, 0);
-    text(box, "Controls follow entity capabilities", 0, 250, w - 36, 16, 0x9AA4AF);
-    button(box, "Cancel", 0, 294, (w - 48) / 2, editor_done_cb, 0, 0);
-    button(box, "Save card", (w - 48) / 2 + 12, 294, (w - 48) / 2, editor_done_cb, 1, !editor_entity_count);
+    lv_obj_t *details = ui_scroll_panel(box, 0, 124, w - 36, 80);
+    lv_obj_set_style_pad_all(details, 6, 0);
+    lv_obj_set_scroll_dir(details, LV_DIR_VER);
+    entity_details = text(details, "", 0, 0, w - 52, 16, 0xCBD5E1);
+    update_entity_details();
+    name_button = button(box, card_draft.label[0] ? card_draft.label : "Card name: use entity name", 0, 216, w - 36, card_text_cb, 0, 0);
+    room_button = button(box, card_draft.room[0] ? card_draft.room : "Room: Unassigned", 0, 278, w - 36, card_text_cb, 1, 0);
+    text(box, "Scroll sideways for full names and IDs", 0, 338, w - 36, 16, 0x9AA4AF);
+    button(box, "Cancel", 0, 380, (w - 48) / 2, editor_done_cb, 0, 0);
+    button(box, "Save card", (w - 48) / 2 + 12, 380, (w - 48) / 2, editor_done_cb, 1, !editor_entity_count);
 }
 static void card_edit_cb(lv_event_t *e)
 {
@@ -420,6 +478,8 @@ static void render_panel(int w, int h)
     lv_obj_set_style_text_font(filter, ui_font_for_text("房间", &lv_font_montserrat_18), 0);
     lv_dropdown_set_options(filter, rooms);
     lv_dropdown_set_selected(filter, (unsigned)selected);
+    lv_obj_update_layout(filter);
+    constrain_dropdown(filter);
     lv_obj_add_event_cb(filter, room_cb, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_t *grid = ui_scroll_panel(content, 0, 120, w, h - 120);
     lv_obj_set_style_pad_all(grid, 0, 0);
