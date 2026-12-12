@@ -2,8 +2,10 @@
 
 `k230_phone_ui/src/ha_client.h` is the C/C++ public contract (API version 1).
 The implementation is independent of LVGL and uses the SDK's existing libcurl,
-TLS trust bundle and cJSON. Both launcher build targets link the core. The UI
-must initialize it once, and call `ha_client_shutdown()` when the launcher exits.
+TLS trust bundle and cJSON. Both launcher build targets link the core. The
+Buildroot package selects curl with TLS, cJSON and CA certificates and declares
+their build dependencies, so clean builds cannot race the cJSON installation.
+The UI must initialize it once, and call `ha_client_shutdown()` when the launcher exits.
 No network request runs on the LVGL thread.
 
 ## UI integration

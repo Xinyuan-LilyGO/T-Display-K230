@@ -9,5 +9,9 @@ config BR2_PACKAGE_K230_PHONE_UI
     select BR2_PACKAGE_LIBCODEC2
     select BR2_PACKAGE_OPENSSL
     select BR2_PACKAGE_OPENSSL_FORCE_LIBOPENSSL
+    select BR2_PACKAGE_LIBCURL
+    select BR2_PACKAGE_LIBCURL_FORCE_TLS
+    select BR2_PACKAGE_CJSON
+    select BR2_PACKAGE_CA_CERTIFICATES
     help
       Phone-style LVGL launcher for the LILYGO T-Display K230.
