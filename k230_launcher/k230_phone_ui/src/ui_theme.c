@@ -28,6 +28,7 @@ static const theme_meta_t theme_meta[UI_THEME_COUNT] = {
     {"cloud", "Cloud White"},
     {"mint", "Mint Green"},
     {"sakura", "Sakura Pink"},
+    {"christmas", "Christmas"},
     {"custom", "Custom"},
 };
 
@@ -84,8 +85,27 @@ static const theme_map_t sakura_map[] = {
     {0x0E141C, 0xF6EAF0}, {0xA6B6C8, 0x8C667A}, {0x384554, 0xC9A9BC},
 };
 
+/* Christmas palette follows the Launcher and Connections reference artwork. */
+static const theme_map_t christmas_map[] = {
+    {0x0B0F14, 0x0A2019}, {0x0B0D10, 0x0A2019}, {0x05070A, 0x091D17},
+    {0x101418, 0x0A2019}, {0x0B1016, 0x0A2019},
+    {0x171F28, 0x183B30}, {0x171B20, 0x18372D},
+    {0x151B22, 0x18372D}, {0x101820, 0x18372D},
+    {0x293440, 0x426650}, {0x25303A, 0x426650}, {0x2A3037, 0x426650},
+    {0xF2F5F8, 0xF7EFDF}, {0x8B98A8, 0xAEC9B9}, {0x9AA4AF, 0xAEC9B9},
+    {0x25C281, 0x9FD5B5}, {0xF5A524, 0xF1C778}, {0xEF4D5A, 0xF4AFB8},
+    {0x222832, 0x18372D}, {0x2D3744, 0x254E3E},
+    {0x1B2631, 0x122C23}, {0x203B32, 0x254E3E}, {0x2B3642, 0x426650},
+    {0x2B6852, 0x9FD5B5}, {0x2A3542, 0x284A3C}, {0xC0CCD9, 0xD7E6D9},
+    {0x0C241A, 0x183B30}, {0x9AC6B3, 0xAEC9B9}, {0x19222C, 0x18372D},
+    {0x26323F, 0x426650}, {0x243C3A, 0x254E3E}, {0x26364A, 0x4B2832},
+    {0x79ACF7, 0xF4AFB8}, {0x1B332B, 0x254E3E}, {0x1A242E, 0x18372D},
+    {0x111A22, 0x122C23}, {0xE9F7F0, 0xF7EFDF}, {0x141B23, 0x18372D},
+    {0x687582, 0x648774},
+};
+
 static const theme_map_t *theme_maps[UI_THEME_COUNT] = {
-    NULL, midnight_map, cloud_map, mint_map, sakura_map,
+    NULL, midnight_map, cloud_map, mint_map, sakura_map, christmas_map,
 };
 static const size_t theme_map_counts[UI_THEME_COUNT] = {
     0,
@@ -93,6 +113,7 @@ static const size_t theme_map_counts[UI_THEME_COUNT] = {
     sizeof(cloud_map) / sizeof(cloud_map[0]),
     sizeof(mint_map) / sizeof(mint_map[0]),
     sizeof(sakura_map) / sizeof(sakura_map[0]),
+    sizeof(christmas_map) / sizeof(christmas_map[0]),
 };
 
 /* Tracked object colors: one entry per (object, selector, property). */

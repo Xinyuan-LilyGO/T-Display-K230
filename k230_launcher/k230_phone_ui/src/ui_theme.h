@@ -4,9 +4,10 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-#define UI_THEME_BUILTIN_COUNT 5
-#define UI_THEME_CUSTOM 5
-#define UI_THEME_COUNT 6
+#define UI_THEME_CHRISTMAS 5
+#define UI_THEME_BUILTIN_COUNT 6
+#define UI_THEME_CUSTOM 6
+#define UI_THEME_COUNT 7
 void ui_theme_init(void);
 int ui_theme_index(const char *id);
 const char *ui_theme_id(int index);

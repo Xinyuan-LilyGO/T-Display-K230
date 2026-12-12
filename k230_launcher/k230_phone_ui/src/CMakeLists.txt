@@ -212,6 +212,7 @@ set(RADIOLIB_REQUIRED_SOURCES
 )
 
 set(K230_PHONE_UI_SOURCES
+    ui_christmas.c
     ui_theme.c
     ui_theme_config.c
     ui_status_model.c

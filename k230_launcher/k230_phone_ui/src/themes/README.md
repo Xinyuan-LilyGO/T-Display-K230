@@ -12,3 +12,9 @@ must point to an installed font file. `font_delta` accepts values from -3 to 3.
 The status icon fields are `status_volume`, `status_gnss`, `status_lte`,
 `status_wifi`, `status_bluetooth`, and `status_battery`. Semantic glyph colors
 use `semantic_0` through `semantic_5`.
+
+Christmas is a built-in skin available from the pull-down control panel's
+Choose skin picker. It uses a pine green surface, burgundy status bar and
+red, green and gold ornaments. Snowflakes, trees and ornament frames are
+drawn with LVGL primitives and require no extra runtime assets. The theme
+id persisted in the settings is `christmas`.

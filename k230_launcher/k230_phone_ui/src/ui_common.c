@@ -1,3 +1,4 @@
+#include "ui_christmas.h"
 #include "ui_common.h"
 
 #include "ui_haptic.h"
@@ -882,6 +883,7 @@ lv_obj_t *ui_settings_nav_row(lv_obj_t *parent, int y, const char *symbol,
     (void)color;
 
     ui_style_button(row);
+    ui_christmas_radius(row, 8, 14);
     lv_obj_set_pos(row, 24, y);
     lv_obj_set_size(row, row_w, 94);
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
@@ -914,6 +916,7 @@ lv_obj_t *ui_settings_nav_row(lv_obj_t *parent, int y, const char *symbol,
     ui_make_click_forwarder(detail);
 
     lv_obj_t *arrow = ui_label(row, LV_SYMBOL_RIGHT, &lv_font_montserrat_18, 0x9AA4AF);
+    ui_style_settings_arrow(icon_box, arrow);
     lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, -14, 0);
     ui_make_click_forwarder(arrow);
     return row;

@@ -1,4 +1,5 @@
 #include "ui_theme.h"
+#include "ui_christmas.h"
 
 #include "ui_settings.h"
 
@@ -616,6 +617,7 @@ static int settings_section_header(lv_obj_t *parent, int y, const char *title,
                                    const char *subtitle)
 {
     int w = ui_fit_width(parent, 24, 520);
+    ui_christmas_section(parent, y);
     lv_obj_t *label = ui_label(parent, title, &lv_font_montserrat_20,
                                0xF2F5F8);
 

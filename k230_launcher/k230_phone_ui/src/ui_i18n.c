@@ -1686,6 +1686,7 @@ static const ui_translation_t ui_translations[] = {
     { "Deep Sea Blue", "深海蓝", "深海ブルー" },
     { "Cloud White", "云雾白", "クラウドホワイト" },
     { "Mint Green", "薄荷绿", "ミントグリーン" },
+    { "Christmas", "圣诞", "クリスマス" },
     { "Sakura Pink", "樱花粉", "さくらピンク" },
     { "Enabled", "已开启", "オン" },
     { "Located", "已定位", "測位済み" },

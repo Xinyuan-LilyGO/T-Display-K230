@@ -1551,12 +1551,12 @@ static void shade_skin_picker_open(void)
     int landscape = shade_is_landscape();
     int w = shade_sheet_width();
     int h = shade_sheet_height();
-    int cols = landscape ? 3 : 2;
+    int cols = landscape ? 4 : 2;
     int gap = 14;
     int margin = landscape ? 48 : 28;
     int card_w = (w - margin * 2 - gap * (cols - 1)) / cols;
     int card_h = landscape ? 118 : 132;
-    int grid_w = margin * 2 + gap * (cols - 1) + card_w * cols;
+    int grid_w = gap * (cols - 1) + card_w * cols;
     int i;
 
     if(!shade_sheet || !lv_obj_is_valid(shade_sheet)) {
@@ -1622,14 +1622,14 @@ static void shade_skin_picker_open(void)
         lv_obj_set_style_bg_opa(swatch, LV_OPA_COVER, 0);
         lv_obj_set_style_border_width(swatch, 0, 0);
         lv_obj_set_style_pad_all(swatch, 0, 0);
-        lv_obj_clear_flag(swatch, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(swatch, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 
         name = shade_label(card, ui_tr(ui_theme_name(i)),
                            &lv_font_montserrat_16, 0xF2F5F8);
         lv_obj_set_pos(name, 16, card_h - 44);
 
         category = shade_label(card, i == UI_THEME_CUSTOM ? "custom.json" :
-                               (i == 0 || i == 1 ?
+                               (i == 0 || i == 1 || i == UI_THEME_CHRISTMAS ?
                                 ui_tr("Dark") : ui_tr("Light")),
                                &lv_font_montserrat_14, 0x8B98A8);
         lv_obj_align(category, LV_ALIGN_TOP_RIGHT, -16, card_h - 42);

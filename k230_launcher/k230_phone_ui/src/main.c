@@ -1,3 +1,4 @@
+#include "ui_christmas.h"
 #include <dirent.h>
 #include <errno.h>
 #include <ctype.h>
@@ -303,6 +304,7 @@ typedef struct {
 } camera_face_box_t;
 
 static volatile int running = 1;
+static volatile sig_atomic_t screenshot_requested;
 static int app_exit_code;
 static volatile int fast_refresh_pending;
 static pthread_t ui_main_thread;
@@ -772,6 +774,13 @@ static lv_obj_t *label(lv_obj_t *parent, const char *text,
 static lv_obj_t *panel(lv_obj_t *parent, int x, int y, int w, int h);
 static lv_obj_t *command_button(lv_obj_t *parent, int x, int y, int w,
                                 const char *text, uint32_t color);
+
+/* Queue screenshots in the UI loop; LVGL is never called from a signal handler. */
+static void screenshot_signal_handler(int sig)
+{
+    (void)sig;
+    screenshot_requested = 1;
+}
 
 static void sig_handler(int sig)
 {
@@ -1887,6 +1896,7 @@ static void app_apply_theme_styles(int theme_index)
     status_bar_relayout();
     status_bar_update(NULL);
     ui_weather_apply_theme();
+    ui_christmas_apply();
 }
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font,
@@ -5783,6 +5793,7 @@ static void status_audio_set_obj_visible(lv_obj_t *obj, int visible)
 
 static uint32_t status_theme_role(uint32_t color)
 {
+    if(ui_theme_current() == UI_THEME_CHRISTMAS && color != 0xEF4D5A) return 0xF5A524;
     switch(color) {
     case 0x8B949E:
         return 0x8B98A8;
@@ -6390,6 +6401,7 @@ static void create_status_bar(lv_obj_t *scr)
     const int status_group_w = status_group_width_current();
     lv_obj_t *bar = lv_obj_create(scr);
     status_bar_obj = bar;
+    ui_christmas_status(bar);
     lv_obj_set_pos(bar, 0, 0);
     lv_obj_set_size(bar, display_logical_width(), STATUS_BAR_H);
     lv_obj_set_style_bg_color(bar, lv_color_hex(0x0B0D10), 0);
@@ -6668,6 +6680,10 @@ static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
     lv_obj_set_flex_align(battery_row, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_column(battery_row, 8, 0);
+    if(!compact) {
+        lv_obj_set_style_pad_column(battery_row, 28, LV_STATE_USER_1);
+        ui_christmas_state(battery_row);
+    }
     lv_obj_clear_flag(battery_row, LV_OBJ_FLAG_SCROLLABLE);
 
     home_summary_battery_label = label(battery_row, "--%",
@@ -6676,6 +6692,8 @@ static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
 
     battery_caption = label(battery_row, "BATTERY",
                             &lv_font_montserrat_12, 0x8B98A8);
+    /* These product labels are fixed English in every UI language. */
+    lv_label_set_text(battery_caption, "BATTERY");
     lv_obj_set_style_translate_y(battery_caption, compact ? -3 : -6, 0);
     if(compact) {
         home_summary_battery_icon = lv_obj_create(summary);
@@ -6721,11 +6739,16 @@ static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
     ip_caption = label(summary, "IP ADDRESS",
                        compact ? &lv_font_montserrat_12 : &lv_font_montserrat_14,
                        0x8B98A8);
+    lv_label_set_text(ip_caption, "IP ADDRESS");
     lv_obj_align(ip_caption, LV_ALIGN_TOP_LEFT, 0, ip_y);
 
     home_summary_ip_label = label(summary, "--",
                                    compact ? &lv_font_montserrat_12 : &lv_font_montserrat_16,
                                    0xF2F5F8);
+    if(!compact) {
+        ui_christmas_font(ip_caption, &lv_font_montserrat_14, &lv_font_montserrat_12);
+        ui_christmas_font(home_summary_ip_label, &lv_font_montserrat_16, &lv_font_montserrat_12);
+    }
     lv_obj_set_width(home_summary_ip_label, w - (compact ? 68 : 100));
     lv_obj_set_style_text_align(home_summary_ip_label, LV_TEXT_ALIGN_RIGHT, 0);
     lv_label_set_long_mode(home_summary_ip_label, LV_LABEL_LONG_CLIP);
@@ -6855,23 +6878,31 @@ static void create_home(lv_obj_t *scr)
             lv_obj_set_style_border_color(dash, lv_color_hex(0x293440), 0);
             lv_obj_set_style_shadow_width(dash, 0, 0);
             lv_obj_set_style_pad_all(dash, 0, 0);
-            lv_obj_set_style_radius(dash, 8, 0);
+            ui_christmas_radius(dash, 8, 16);
             lv_obj_clear_flag(dash, LV_OBJ_FLAG_SCROLLABLE);
 
             home_time_label = NULL;
+            ui_christmas_dashboard(dash);
 
             lv_obj_t *kicker = label(dash, "T-DISPLAY-K230",
                                      &lv_font_montserrat_16, 0x8B98A8);
             lv_obj_align(kicker, LV_ALIGN_TOP_LEFT, 22, 16);
+            ui_christmas_font(kicker, &lv_font_montserrat_16, &lv_font_montserrat_12);
+            lv_obj_set_style_text_color(kicker, lv_color_hex(0xF5A524), LV_STATE_USER_1);
+            ui_christmas_state(kicker);
 
             lv_obj_t *name = label(dash, "K230", &lv_font_montserrat_40,
                                    0xF2F5F8);
             lv_obj_align(name, LV_ALIGN_TOP_LEFT, 22, 40);
+            ui_christmas_font(name, &lv_font_montserrat_40, &lv_font_montserrat_32);
 
             date_label = label(dash, "--", &lv_font_montserrat_20, 0x8B98A8);
             lv_obj_set_width(date_label, left_w - 44);
             lv_label_set_long_mode(date_label, LV_LABEL_LONG_DOT);
             lv_obj_align(date_label, LV_ALIGN_TOP_LEFT, 22, 91);
+            lv_obj_set_style_translate_y(date_label, -11, LV_STATE_USER_1);
+            ui_christmas_state(date_label);
+            ui_christmas_font(date_label, &lv_font_montserrat_20, &lv_font_montserrat_16);
 
             home_summary_create(dash, 22, 122, left_w - 44, body_h - 130, 0);
             home_summary_refresh();
@@ -6886,6 +6917,7 @@ static void create_home(lv_obj_t *scr)
         lv_obj_set_style_radius(apps, 8, 0);
         lv_obj_set_style_pad_all(apps, app_pad, 0);
         lv_obj_set_style_pad_bottom(apps, 28, 0);
+        ui_christmas_grid(apps);
         create_home_app_grid(apps, cols, tile_w, tile_h, gap_x, gap_y);
         home_apply_scroll_restore(apps);
         update_time_labels(NULL);
@@ -6901,6 +6933,7 @@ static void create_home(lv_obj_t *scr)
         int apps_h = logical_h - apps_y - margin;
         int tile_w = (logical_w - margin * 2 - 3 * 12) / 4;
         lv_obj_t *dash = panel(scr, margin, top, dash_w, dash_h);
+        ui_christmas_dashboard(dash);
 
         lv_obj_set_style_bg_color(dash, lv_color_hex(0x171F28), 0);
         lv_obj_set_style_border_color(dash, lv_color_hex(0x293440), 0);
@@ -14918,6 +14951,7 @@ int main(void)
     unlink(EDGE_BACK_LOG_PATH);
     signal(SIGINT, sig_handler);
     signal(SIGTERM, sig_handler);
+    signal(SIGUSR1, screenshot_signal_handler);
     setenv("K230_LVGL_DRM_STAGING", "1", 0);
     touch_trace_verbose = getenv("K230_TOUCH_TRACE_VERBOSE") &&
                           strcmp(getenv("K230_TOUCH_TRACE_VERBOSE"), "0") != 0;
@@ -15071,6 +15105,10 @@ int main(void)
                             page_name(current_page));
         }
 
+        if(screenshot_requested) {
+            screenshot_requested = 0;
+            app_take_screenshot();
+        }
         edge_back_update_raw_hint();
         edge_back_consume_raw_pending();
         ui_status_shade_poll();

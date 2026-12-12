@@ -144,6 +144,8 @@ Supported triggers:
 
 Use the MTP app to expose the SD-card root directory to a host computer, then copy files from `/root/screenshots`.
 
+Over SSH, run `kill -USR1 $(pidof k230_phone_ui)` to save the current page through the same screenshot workflow.
+
 ## User Data Folders
 
 The launcher expects these folders on the device:

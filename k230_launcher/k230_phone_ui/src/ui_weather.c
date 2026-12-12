@@ -88,7 +88,7 @@ static void weather_set_image(lv_obj_t *image, const char *condition)
     if(!current || strcmp(current, path) != 0) {
         lv_image_set_src(image, path);
     }
-    lv_obj_set_style_image_recolor(image, ui_theme_color(0x25C281), 0);
+    lv_obj_set_style_image_recolor(image, ui_theme_color(ui_theme_current() == UI_THEME_CHRISTMAS ? 0xF5A524 : 0x25C281), 0);
     lv_obj_set_style_image_recolor_opa(image, LV_OPA_COVER, 0);
 }
 
