@@ -14,6 +14,7 @@ typedef struct {
 static char ui_language[8] = UI_LANG_EN;
 
 static const ui_translation_t ui_translations[] = {
+    { "Scroll sideways for full names and IDs", "左右滑动查看完整名称和实体 ID", "左右にスクロールして名前と ID を確認" },
     { "Demo server", "模拟服务器", "デモサーバー" },
     { "Service unavailable", "服务不可用", "サービス利用不可" },
     { "Offline - showing saved state", "离线 · 显示上次状态", "オフライン・前回の状態" },
