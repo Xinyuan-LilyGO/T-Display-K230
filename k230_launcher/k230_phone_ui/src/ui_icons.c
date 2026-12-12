@@ -17,6 +17,7 @@ typedef struct icon_box_entry {
     lv_obj_t *marker;
     int semantic_index;
     int monochrome_glyph;
+    bool settings_row;
 } icon_box_entry_t;
 
 static icon_box_entry_t *icon_boxes;
@@ -116,7 +117,8 @@ static icon_box_entry_t *icon_box_find(lv_obj_t *box)
     return NULL;
 }
 
-static icon_box_entry_t *icon_box_track(lv_obj_t *box, int semantic_index)
+static icon_box_entry_t *icon_box_track(lv_obj_t *box, int semantic_index,
+                                        bool settings_row)
 {
     icon_box_entry_t *entry = icon_box_find(box);
 
@@ -132,12 +134,15 @@ static icon_box_entry_t *icon_box_track(lv_obj_t *box, int semantic_index)
     memset(entry, 0, sizeof(*entry));
     entry->box = box;
     entry->semantic_index = semantic_index;
-    entry->background = lv_image_create(box);
-    entry->outline = lv_image_create(box);
-    lv_obj_clear_flag(entry->background,
-                      LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_clear_flag(entry->outline,
-                      LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    entry->settings_row = settings_row;
+    if(!settings_row) {
+        entry->background = lv_image_create(box);
+        entry->outline = lv_image_create(box);
+        lv_obj_clear_flag(entry->background,
+                          LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(entry->outline,
+                          LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    }
     entry->next = icon_boxes;
     icon_boxes = entry;
     lv_obj_add_event_cb(box, icon_box_deleted, LV_EVENT_DELETE, NULL);
@@ -281,6 +286,8 @@ const char *ui_icon_path_for_page(page_id_t page)
         return UI_ICON_FILE("camera");
     case PAGE_QR_SCANNER:
         return UI_ICON_FILE("qrcode");
+    case PAGE_WEATHER:
+        return "/root/app/k230_phone_ui/icons/weather/weather-icons/56/partly-cloudy.png";
     case PAGE_NETWORK:
         return UI_ICON_FILE("network");
     case PAGE_WIFI:
@@ -417,7 +424,7 @@ int ui_page_has_asset_icon(page_id_t page)
 
 void ui_style_icon_box_for_page(lv_obj_t *box, int semantic_index)
 {
-    icon_box_entry_t *entry = icon_box_track(box, semantic_index);
+    icon_box_entry_t *entry = icon_box_track(box, semantic_index, false);
     icon_box_apply_theme(box);
     if(entry) {
             int theme = ui_theme_current();
@@ -451,15 +458,35 @@ void ui_style_icon_box_for_page(lv_obj_t *box, int semantic_index)
     }
 }
 
+static void settings_icon_box_apply_theme(lv_obj_t *box)
+{
+    lv_obj_set_style_radius(box, 16, 0);
+    ui_theme_set_bg_fixed(box,
+                          lv_color_hex(icon_background_color(ui_theme_current())), 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(box, 0, 0);
+    lv_obj_set_style_outline_width(box, 0, 0);
+    lv_obj_set_style_shadow_width(box, 0, 0);
+}
+
+void ui_style_settings_icon_box(lv_obj_t *box, int semantic_index)
+{
+    icon_box_track(box, semantic_index, true);
+    settings_icon_box_apply_theme(box);
+}
+
 void ui_icons_apply_theme(void)
 {
     icon_box_entry_t *entry;
 
     for(entry = icon_boxes; entry; entry = entry->next) {
         if(lv_obj_is_valid(entry->box)) {
-            icon_box_apply_theme(entry->box);
-            {
-                int theme = ui_theme_current();
+            int theme = ui_theme_current();
+
+            if(entry->settings_row) {
+                settings_icon_box_apply_theme(entry->box);
+            } else {
+                icon_box_apply_theme(entry->box);
                 lv_color_t accent = ui_theme_color(0x25C281);
                 int size = lv_obj_get_width(entry->box);
                 int scale = size > 0 ? size * 256 / 96 : 256;
@@ -488,6 +515,8 @@ void ui_icons_apply_theme(void)
                                                    LV_OPA_COVER, 0);
                 lv_obj_clear_flag(entry->outline, LV_OBJ_FLAG_HIDDEN);
                 lv_obj_center(entry->outline);
+            }
+            {
                 if(entry->glyph && entry->monochrome_glyph) {
                     lv_obj_set_style_image_recolor(entry->glyph,
                         lv_color_hex(ui_icon_semantic_color(
@@ -597,15 +626,20 @@ lv_obj_t *ui_create_page_icon(lv_obj_t *parent, page_id_t page,
         lv_obj_t *img = lv_image_create(parent);
         lv_obj_t *marker;
         int icon_px_inner = icon_px > 0 ? (icon_px * 74) / 100 : 96;
-        int scale = (icon_px_inner * 256) / 96;
+        int monochrome = page == PAGE_WEATHER;
+        int scale = monochrome ? LV_SCALE_NONE : (icon_px_inner * 256) / 96;
 
         lv_image_set_src(img, path);
         lv_image_set_scale(img, scale > 0 ? scale : 1);
+        if(monochrome) {
+            lv_obj_set_style_image_recolor(img, lv_color_hex(fallback_color), 0);
+            lv_obj_set_style_image_recolor_opa(img, LV_OPA_COVER, 0);
+        }
         lv_obj_center(img);
         lv_obj_clear_flag(img, LV_OBJ_FLAG_SCROLLABLE);
         ui_make_click_forwarder(img);
         marker = icon_add_semantic_marker(parent, fallback_color);
-        icon_box_bind_content(parent, img, marker, 0);
+        icon_box_bind_content(parent, img, marker, monochrome);
         return img;
     }
 

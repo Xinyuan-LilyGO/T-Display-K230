@@ -414,7 +414,8 @@ const lv_font_t *ui_font_for_text(const char *text, const lv_font_t *fallback)
         fallback = &lv_font_montserrat_16;
     }
 
-    if(ui_text_is_symbol(text)) {
+    if(ui_text_is_symbol(text) ||
+       ui_font_slots[ui_font_slot_index_for_fallback(fallback)].fallback != fallback) {
         return fallback;
     }
 
@@ -891,27 +892,29 @@ lv_obj_t *ui_settings_nav_row(lv_obj_t *parent, int y, const char *symbol,
                         (void *)(intptr_t)page);
 
     lv_obj_t *icon_box = lv_obj_create(row);
-    lv_obj_set_size(icon_box, 54, 54);
-    lv_obj_align(icon_box, LV_ALIGN_LEFT_MID, 0, 0);
-    ui_style_icon_box_for_page(icon_box, (int)page);
+    lv_obj_set_size(icon_box, 64, 64);
+    lv_obj_align(icon_box, LV_ALIGN_LEFT_MID, 14, 0);
+    ui_style_settings_icon_box(icon_box, (int)page);
     lv_obj_clear_flag(icon_box, LV_OBJ_FLAG_SCROLLABLE);
     ui_make_click_forwarder(icon_box);
 
-    ui_create_page_icon(icon_box, page, symbol, &lv_font_montserrat_22,
-                        ui_icon_semantic_color((int)page), 54);
+    ui_create_page_icon(icon_box, page, symbol, &lv_font_montserrat_32,
+                        ui_icon_semantic_color((int)page), 90);
 
     lv_obj_t *name = ui_label(row, title, &lv_font_montserrat_20, 0xF2F5F8);
-    lv_obj_align(name, LV_ALIGN_TOP_LEFT, 76, 14);
+    lv_obj_set_width(name, row_w - 158);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+    lv_obj_align(name, LV_ALIGN_TOP_LEFT, 92, 14);
     ui_make_click_forwarder(name);
 
     lv_obj_t *detail = ui_label(row, subtitle, &lv_font_montserrat_16, 0x9AA4AF);
-    lv_obj_set_width(detail, row_w > 160 ? row_w - 160 : 360);
+    lv_obj_set_width(detail, row_w - 158);
     lv_label_set_long_mode(detail, LV_LABEL_LONG_DOT);
-    lv_obj_align(detail, LV_ALIGN_TOP_LEFT, 76, 48);
+    lv_obj_align(detail, LV_ALIGN_TOP_LEFT, 92, 48);
     ui_make_click_forwarder(detail);
 
     lv_obj_t *arrow = ui_label(row, LV_SYMBOL_RIGHT, &lv_font_montserrat_18, 0x9AA4AF);
-    lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, -14, 0);
     ui_make_click_forwarder(arrow);
     return row;
 }

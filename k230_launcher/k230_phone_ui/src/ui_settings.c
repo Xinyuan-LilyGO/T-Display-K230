@@ -702,6 +702,10 @@ void ui_settings_create(lv_obj_t *scr)
 
     y = settings_section_header(body, y, "Connections",
                                 "Network, Bluetooth and modem");
+    ui_settings_nav_row(body, y, "WX", "Weather Settings",
+                        "Choose a city and refresh current weather", 0x38BDF8,
+                        PAGE_WEATHER);
+    y = settings_next_row_y(y);
     ui_settings_nav_row(body, y, "WiFi", "Wi-Fi",
                         "Scan networks and connect", 0x25C281, PAGE_WIFI);
     y = settings_next_row_y(y);

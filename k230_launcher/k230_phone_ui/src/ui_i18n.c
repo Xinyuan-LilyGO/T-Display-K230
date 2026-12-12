@@ -14,6 +14,23 @@ typedef struct {
 static char ui_language[8] = UI_LANG_EN;
 
 static const ui_translation_t ui_translations[] = {
+    { "Weather Settings", "天气设置", "天気設定" },
+    { "Choose a city and refresh current weather", "选择城市并刷新当前天气", "都市を選択して天気を更新" },
+    { "Choose city", "选择城市", "都市を選択" },
+    { "City name or adcode", "城市名称或行政区划代码", "都市名または行政コード" },
+    { "No city selected", "未选择城市", "都市未選択" },
+    { "City saved; refreshing", "城市已保存，正在刷新", "都市を保存、更新中" },
+    { "Cached weather", "缓存天气", "キャッシュ天気" },
+    { "Refreshing...", "正在刷新…", "更新中…" },
+    { "Offline or weather service unavailable; cached data kept", "离线或天气服务不可用，保留缓存数据", "オフラインまたは天気サービスを利用できないため、キャッシュを保持" },
+    { "Choose a city in Weather Settings", "请在天气设置中选择城市", "天気設定で都市を選択してください" },
+    { "Weather unavailable", "天气不可用", "天気情報なし" },
+    { "Sunny", "晴", "晴れ" },
+    { "Cloudy", "多云", "曇り" },
+    { "Rain", "雨", "雨" },
+    { "Snow", "雪", "雪" },
+    { "Thunderstorm", "雷雨", "雷雨" },
+    { "Fog", "雾", "霧" },
     { "Home", "主页", "ホーム" },
     { "Camera", "相机", "カメラ" },
     { "QR Scan", "二维码", "QR" },

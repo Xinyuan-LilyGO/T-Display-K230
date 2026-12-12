@@ -45,6 +45,7 @@
 #include "ui_status_shade.h"
 #include "ui_status_model.h"
 #include "ui_build_info.h"
+#include "ui_weather.h"
 
 #ifndef LV_SYMBOL_WIFI
 #define LV_SYMBOL_WIFI "WiFi"
@@ -164,11 +165,12 @@
 #define STATUS_BAR_ITEM_H 30
 #define STATUS_BAR_ITEM_GAP 6
 #define STATUS_BAR_AUDIO_W 46
-#define STATUS_BAR_AUDIO_ICON_PX 24
 #define STATUS_BAR_LTE_W 40
 #define STATUS_BAR_BATTERY_W 74
 #define STATUS_BATTERY_REFRESH_US 10000000ULL
+#ifndef NET_MAX_APS
 #define NET_MAX_APS 6
+#endif
 #define NET_SSID_MAX 64
 #define NET_PASS_MAX 64
 #define NET_STATUS_MAX 160
@@ -192,6 +194,9 @@
 #define AUDIO_OUTPUT_EXTERNAL "external"
 #define STATUS_AUDIO_EARPHONE_ICON "/root/app/k230_phone_ui/icons/status/earphone.png"
 #define STATUS_AUDIO_SPEAKER_ICON "/root/app/k230_phone_ui/icons/status/speaker.png"
+#define STATUS_GPS_ICON "/root/app/k230_phone_ui/icons/status/gps.png"
+#define STATUS_WIFI_ICON "/root/app/k230_phone_ui/icons/status/wifi.png"
+#define STATUS_BLUETOOTH_ICON "/root/app/k230_phone_ui/icons/status/bluetooth.png"
 #define PHONE_UI_BIN "/root/app/k230_phone_ui/k230_phone_ui"
 #define EDGE_BACK_LOG_PATH "/tmp/k230_edge_back.log"
 #define EDGE_BACK_START_PX 36
@@ -326,8 +331,8 @@ static lv_obj_t *status_wifi_item_obj;
 static lv_obj_t *status_wifi_label;
 static lv_obj_t *status_ble_label;
 static lv_obj_t *status_battery_shell_obj;
-static lv_obj_t *status_battery_fill_obj;
 static lv_obj_t *status_battery_tip_obj;
+static lv_obj_t *status_battery_level_obj;
 static lv_obj_t *status_battery_percent_label;
 static lv_obj_t *transition_old_page;
 static int page_transition_active;
@@ -347,6 +352,11 @@ static lv_obj_t *home_eth_badge_text_label;
 static lv_obj_t *home_summary_battery_label;
 static lv_obj_t *home_summary_ip_label;
 static lv_obj_t *home_summary_battery_fill;
+static lv_obj_t *home_summary_weather_icon;
+static lv_obj_t *home_summary_weather_temperature;
+static lv_obj_t *home_summary_weather_city;
+static lv_obj_t *home_summary_battery_icon;
+static lv_obj_t *home_summary_battery_tip;
 static int home_summary_battery_track_width;
 static lv_obj_t *home_apps_scroll;
 static uint64_t home_telemetry_last_us;
@@ -749,7 +759,7 @@ static void *wifi_scan_thread_cb(void *arg);
 static void *wifi_connect_thread_cb(void *arg);
 static void update_home_telemetry_labels(int force);
 static void home_summary_refresh(void);
-static void status_update_audio_route(void);
+static void status_bar_update(lv_timer_t *timer);
 static void request_fast_refresh(void);
 static void start_power_key_monitor(void);
 static void stop_power_key_monitor(void);
@@ -832,6 +842,8 @@ static const char *page_name(page_id_t page)
         return "NES";
     case PAGE_GAMEBOY:
         return "Game Boy";
+    case PAGE_WEATHER:
+        return "Weather Settings";
     case PAGE_SYSTEM:
         return "System";
     case PAGE_STORAGE_EXPAND:
@@ -1872,8 +1884,9 @@ static void app_apply_theme_styles(int theme_index)
                           ui_theme_map_color(0x2D3744, 0));
     ui_icons_apply_theme();
     ui_fonts_apply_theme(main_display);
-    status_update_audio_route();
     status_bar_relayout();
+    status_bar_update(NULL);
+    ui_weather_apply_theme();
 }
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font,
@@ -4281,13 +4294,30 @@ static void update_time_labels(lv_timer_t *timer)
     time_t now = time(NULL);
     struct tm tm_now;
     char time_buf[16];
-    char date_buf[32];
+    char date_buf[64];
+    static const char *const en_weekdays[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    static const char *const zh_weekdays[] = {"星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"};
+    static const char *const ja_weekdays[] = {"日曜日", "月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日"};
 
     (void)timer;
 
     localtime_r(&now, &tm_now);
     strftime(time_buf, sizeof(time_buf), "%H:%M", &tm_now);
-    strftime(date_buf, sizeof(date_buf), "%a, %b %d", &tm_now);
+    if(ui_i18n_is_chinese()) {
+        snprintf(date_buf, sizeof(date_buf), "%d月%d日 · %s",
+                 tm_now.tm_mon + 1, tm_now.tm_mday,
+                 zh_weekdays[tm_now.tm_wday]);
+    } else if(ui_i18n_is_japanese()) {
+        snprintf(date_buf, sizeof(date_buf), "%d月%d日 · %s",
+                 tm_now.tm_mon + 1, tm_now.tm_mday,
+                 ja_weekdays[tm_now.tm_wday]);
+    } else {
+        snprintf(date_buf, sizeof(date_buf), "%s, %s %d",
+                 en_weekdays[tm_now.tm_wday],
+                 (const char *[]) {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}[tm_now.tm_mon],
+                 tm_now.tm_mday);
+    }
 
     if(time_label) {
         lv_label_set_text(time_label, time_buf);
@@ -4699,6 +4729,7 @@ static page_id_t nav_fallback_parent(page_id_t page)
     case PAGE_LANGUAGE:
     case PAGE_TIME:
     case PAGE_KEYBOARD_SETTINGS:
+    case PAGE_WEATHER:
         return PAGE_SETTINGS;
     case PAGE_KEYBOARD_HOTKEYS:
         return PAGE_KEYBOARD_SETTINGS;
@@ -5716,10 +5747,11 @@ static lv_obj_t *chip(lv_obj_t *parent, const char *text, uint32_t color)
     return obj;
 }
 
-static lv_obj_t *status_icon_item(lv_obj_t *parent, const char *symbol,
-                                  uint32_t color, lv_obj_t **label_out)
+static lv_obj_t *status_icon_image_item(lv_obj_t *parent, const char *path,
+                                         uint32_t color, int scale, lv_obj_t **image_out)
 {
     lv_obj_t *item = lv_obj_create(parent);
+    lv_obj_t *image;
 
     lv_obj_set_size(item, STATUS_BAR_ITEM_W, STATUS_BAR_ITEM_H);
     lv_obj_set_style_bg_opa(item, LV_OPA_TRANSP, 0);
@@ -5727,13 +5759,13 @@ static lv_obj_t *status_icon_item(lv_obj_t *parent, const char *symbol,
     lv_obj_set_style_border_width(item, 0, 0);
     lv_obj_set_style_pad_all(item, 0, 0);
     lv_obj_clear_flag(item, LV_OBJ_FLAG_SCROLLABLE);
-
-    lv_obj_t *icon = label(item, symbol, &lv_font_montserrat_18, color);
-    lv_obj_center(icon);
-    if(label_out) {
-        *label_out = icon;
-    }
-
+    image = lv_image_create(item);
+    lv_image_set_src(image, path);
+    lv_image_set_scale(image, scale);
+    lv_obj_set_style_image_recolor(image, lv_color_hex(color), 0);
+    lv_obj_set_style_image_recolor_opa(image, LV_OPA_COVER, 0);
+    lv_obj_center(image);
+    if(image_out) *image_out = image;
     return item;
 }
 
@@ -5749,12 +5781,25 @@ static void status_audio_set_obj_visible(lv_obj_t *obj, int visible)
     }
 }
 
+static uint32_t status_theme_role(uint32_t color)
+{
+    switch(color) {
+    case 0x8B949E:
+        return 0x8B98A8;
+    case 0xEF4D5A:
+    case 0xF5A524:
+        return color;
+    default:
+        return 0x25C281;
+    }
+}
+
 static void status_audio_set_image_color(lv_obj_t *obj, uint32_t color)
 {
     if(!obj || !lv_obj_is_valid(obj)) {
         return;
     }
-    lv_obj_set_style_image_recolor(obj, ui_theme_color(color), 0);
+    lv_obj_set_style_image_recolor(obj, ui_theme_color(status_theme_role(color)), 0);
     lv_obj_set_style_image_recolor_opa(obj, LV_OPA_COVER, 0);
 }
 
@@ -5763,7 +5808,6 @@ static lv_obj_t *status_audio_png_image(lv_obj_t *parent, const char *path)
     lv_obj_t *img = lv_image_create(parent);
 
     lv_image_set_src(img, path);
-    lv_image_set_scale(img, (STATUS_BAR_AUDIO_ICON_PX * 256) / 96);
     lv_obj_center(img);
     lv_obj_clear_flag(img, LV_OBJ_FLAG_SCROLLABLE);
     return img;
@@ -5837,8 +5881,8 @@ static lv_obj_t *status_battery_item(lv_obj_t *parent)
     lv_obj_clear_flag(item, LV_OBJ_FLAG_SCROLLABLE);
 
     status_battery_shell_obj = lv_obj_create(item);
-    lv_obj_set_pos(status_battery_shell_obj, 4, 9);
-    lv_obj_set_size(status_battery_shell_obj, 24, 13);
+    lv_obj_set_pos(status_battery_shell_obj, 12, 7);
+    lv_obj_set_size(status_battery_shell_obj, 14, 18);
     lv_obj_set_style_bg_opa(status_battery_shell_obj, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(status_battery_shell_obj, 2, 0);
     lv_obj_set_style_border_color(status_battery_shell_obj,
@@ -5847,20 +5891,9 @@ static lv_obj_t *status_battery_item(lv_obj_t *parent)
     lv_obj_set_style_pad_all(status_battery_shell_obj, 0, 0);
     lv_obj_clear_flag(status_battery_shell_obj, LV_OBJ_FLAG_SCROLLABLE);
 
-    status_battery_fill_obj = lv_obj_create(status_battery_shell_obj);
-    lv_obj_set_pos(status_battery_fill_obj, 2, 2);
-    lv_obj_set_size(status_battery_fill_obj, 0, 5);
-    lv_obj_set_style_bg_color(status_battery_fill_obj, lv_color_hex(0x8B949E),
-                              0);
-    lv_obj_set_style_bg_opa(status_battery_fill_obj, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(status_battery_fill_obj, 0, 0);
-    lv_obj_set_style_radius(status_battery_fill_obj, 1, 0);
-    lv_obj_set_style_pad_all(status_battery_fill_obj, 0, 0);
-    lv_obj_clear_flag(status_battery_fill_obj, LV_OBJ_FLAG_SCROLLABLE);
-
     status_battery_tip_obj = lv_obj_create(item);
-    lv_obj_set_pos(status_battery_tip_obj, 29, 12);
-    lv_obj_set_size(status_battery_tip_obj, 3, 7);
+    lv_obj_set_pos(status_battery_tip_obj, 16, 5);
+    lv_obj_set_size(status_battery_tip_obj, 6, 2);
     lv_obj_set_style_bg_color(status_battery_tip_obj, lv_color_hex(0x8B949E),
                               0);
     lv_obj_set_style_bg_opa(status_battery_tip_obj, LV_OPA_COVER, 0);
@@ -5868,6 +5901,14 @@ static lv_obj_t *status_battery_item(lv_obj_t *parent)
     lv_obj_set_style_radius(status_battery_tip_obj, 1, 0);
     lv_obj_set_style_pad_all(status_battery_tip_obj, 0, 0);
     lv_obj_clear_flag(status_battery_tip_obj, LV_OBJ_FLAG_SCROLLABLE);
+
+    status_battery_level_obj = lv_obj_create(item);
+    lv_obj_set_size(status_battery_level_obj, 6, 0);
+    lv_obj_align(status_battery_level_obj, LV_ALIGN_BOTTOM_LEFT, 16, -9);
+    lv_obj_set_style_bg_opa(status_battery_level_obj, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(status_battery_level_obj, 0, 0);
+    lv_obj_set_style_radius(status_battery_level_obj, 1, 0);
+    lv_obj_clear_flag(status_battery_level_obj, LV_OBJ_FLAG_SCROLLABLE);
 
     status_battery_percent_label = label(item, "--", &lv_font_montserrat_12,
                                          0x8B949E);
@@ -5902,7 +5943,10 @@ static uint32_t status_gps_color(void)
 static void status_set_label_color(lv_obj_t *obj, uint32_t color)
 {
     if(obj && lv_obj_is_valid(obj)) {
-        lv_obj_set_style_text_color(obj, lv_color_hex(color), 0);
+        uint32_t role = status_theme_role(color);
+        lv_obj_set_style_text_color(obj, lv_color_hex(role), 0);
+        lv_obj_set_style_image_recolor(obj, ui_theme_color(role), 0);
+        lv_obj_set_style_image_recolor_opa(obj, LV_OPA_COVER, 0);
     }
 }
 
@@ -6054,7 +6098,6 @@ static void status_draw_battery_level(int available, int soc,
                      (soc <= 15 ? 0xEF4D5A :
                       (soc <= 30 ? 0xF5A524 : 0x25C281)) :
                      0x8B949E;
-    int fill_w = 0;
     char percent[8];
 
     if(charging || charge_done) {
@@ -6067,28 +6110,24 @@ static void status_draw_battery_level(int available, int soc,
         } else if(soc > 100) {
             soc = 100;
         }
-        fill_w = (18 * soc) / 100;
-        if(soc > 0 && fill_w < 2) {
-            fill_w = 2;
-        }
         snprintf(percent, sizeof(percent), charging ? "+%d" : "%d%%", soc);
     } else {
-        fill_w = charging ? 8 : 0;
         snprintf(percent, sizeof(percent), charging ? "+" : "--");
     }
 
+    uint32_t role = status_theme_role(color);
     if(status_battery_shell_obj && lv_obj_is_valid(status_battery_shell_obj)) {
-        lv_obj_set_style_border_color(status_battery_shell_obj,
-                                      lv_color_hex(color), 0);
-    }
-    if(status_battery_fill_obj && lv_obj_is_valid(status_battery_fill_obj)) {
-        lv_obj_set_size(status_battery_fill_obj, fill_w, 5);
-        lv_obj_set_style_bg_color(status_battery_fill_obj,
-                                  lv_color_hex(color), 0);
+        lv_obj_set_local_style_prop(status_battery_shell_obj, LV_STYLE_BORDER_COLOR,
+                                    (lv_style_value_t){.color = ui_theme_color(role)}, 0);
     }
     if(status_battery_tip_obj && lv_obj_is_valid(status_battery_tip_obj)) {
         lv_obj_set_style_bg_color(status_battery_tip_obj,
-                                  lv_color_hex(color), 0);
+                                  lv_color_hex(role), 0);
+    }
+    if(status_battery_level_obj && lv_obj_is_valid(status_battery_level_obj)) {
+        int height = available ? (soc * 10 + 99) / 100 : 0;
+        lv_obj_set_height(status_battery_level_obj, height);
+        lv_obj_set_style_bg_color(status_battery_level_obj, lv_color_hex(role), 0);
     }
     status_set_label_color(status_battery_percent_label, color);
     if(status_battery_percent_label &&
@@ -6130,7 +6169,7 @@ static void status_set_lte_bars(int level, uint32_t color, int unknown)
     }
 
     for(int i = 0; i < 4; i++) {
-        uint32_t bar_color = i < level ? color : 0x36404A;
+        uint32_t bar_color = i < level ? status_theme_role(color) : 0x293440;
 
         if(status_lte_bars[i] && lv_obj_is_valid(status_lte_bars[i])) {
             lv_obj_set_style_bg_color(status_lte_bars[i],
@@ -6141,8 +6180,7 @@ static void status_set_lte_bars(int level, uint32_t color, int unknown)
         if(level <= 0) {
             lv_obj_clear_flag(status_lte_x_label, LV_OBJ_FLAG_HIDDEN);
             lv_label_set_text(status_lte_x_label, unknown ? "?" : "x");
-            lv_obj_set_style_text_color(status_lte_x_label,
-                                        lv_color_hex(color), 0);
+            status_set_label_color(status_lte_x_label, color);
         } else {
             lv_obj_add_flag(status_lte_x_label, LV_OBJ_FLAG_HIDDEN);
         }
@@ -6153,6 +6191,11 @@ static int status_group_width_current(void)
 {
     int items = 0;
     int width = 0;
+
+    if(ui_theme_status_icon_enabled("volume")) {
+        width += STATUS_BAR_AUDIO_W;
+        items++;
+    }
 
     if(ui_theme_status_icon_enabled("gnss")) {
         width += STATUS_BAR_ITEM_W;
@@ -6282,11 +6325,22 @@ static void status_bar_relayout(void)
     status_apply_theme_visibility();
     lv_obj_set_size(status_bar_obj, display_logical_width(), STATUS_BAR_H);
     if(time_label && lv_obj_is_valid(time_label)) {
-        lv_obj_align(time_label, LV_ALIGN_CENTER, 0, 0);
-    }
-    if(status_audio_item_obj && lv_obj_is_valid(status_audio_item_obj)) {
-        lv_obj_align(status_audio_item_obj, LV_ALIGN_LEFT_MID,
-                     STATUS_BAR_SAFE_SIDE, 0);
+        int clock_offset = 0;
+        if(!display_orientation_is_landscape() && status_group_w > 0) {
+            lv_point_t clock_size;
+            int group_left = display_logical_width() - STATUS_BAR_SAFE_SIDE - status_group_w;
+
+            lv_text_get_size(&clock_size, lv_label_get_text(time_label),
+                             lv_obj_get_style_text_font(time_label, 0),
+                             lv_obj_get_style_text_letter_space(time_label, 0), 0,
+                             LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            int centered_right = (display_logical_width() + clock_size.x + 1) / 2;
+            int available = group_left - STATUS_BAR_ITEM_GAP - centered_right;
+            if(available < 0) {
+                clock_offset = available;
+            }
+        }
+        lv_obj_align(time_label, LV_ALIGN_CENTER, clock_offset, 0);
     }
     if(status_group_obj && lv_obj_is_valid(status_group_obj)) {
         lv_obj_set_size(status_group_obj, status_group_w, STATUS_BAR_ITEM_H);
@@ -6325,10 +6379,6 @@ static void create_status_bar(lv_obj_t *scr)
     time_label = label(bar, "--:--", &lv_font_montserrat_20, 0xF2F5F8);
     lv_obj_align(time_label, LV_ALIGN_CENTER, 0, 0);
 
-    status_audio_item_obj = status_audio_item(bar);
-    lv_obj_align(status_audio_item_obj, LV_ALIGN_LEFT_MID,
-                 STATUS_BAR_SAFE_SIDE, 0);
-
     status_group_obj = lv_obj_create(bar);
     lv_obj_set_size(status_group_obj, status_group_w, STATUS_BAR_ITEM_H);
     lv_obj_set_style_bg_opa(status_group_obj, LV_OPA_TRANSP, 0);
@@ -6342,14 +6392,15 @@ static void create_status_bar(lv_obj_t *scr)
     lv_obj_align(status_group_obj, LV_ALIGN_RIGHT_MID,
                  -STATUS_BAR_SAFE_SIDE, 0);
 
-    status_icon_item(status_group_obj, LV_SYMBOL_GPS,
-                     0x8B949E, &status_location_label);
+    status_audio_item_obj = status_audio_item(status_group_obj);
+    status_icon_image_item(status_group_obj, STATUS_GPS_ICON,
+                           0x8B949E, LV_SCALE_NONE, &status_location_label);
     status_lte_item_obj = status_lte_item(status_group_obj);
-    status_wifi_item_obj = status_icon_item(status_group_obj, LV_SYMBOL_WIFI,
-                                            0x8B949E,
-                                            &status_wifi_label);
-    status_icon_item(status_group_obj, LV_SYMBOL_BLUETOOTH,
-                     0x8B949E, &status_ble_label);
+    status_wifi_item_obj = status_icon_image_item(status_group_obj, STATUS_WIFI_ICON,
+                                                  0x8B949E, (20 * 256) / 96,
+                                                  &status_wifi_label);
+    status_icon_image_item(status_group_obj, STATUS_BLUETOOTH_ICON,
+                           0x8B949E, LV_SCALE_NONE, &status_ble_label);
     status_battery_item(status_group_obj);
 
     status_bar_update(NULL);
@@ -6412,6 +6463,8 @@ static lv_obj_t *icon_tile(lv_obj_t *parent, const app_item_t *item,
     lv_obj_t *tile = lv_obj_create(parent);
     int wide_tile = h >= 116;
     int icon_size = wide_tile ? 92 : 58;
+    int glyph_size = item->page == PAGE_QR_SCANNER ?
+                     icon_size * 80 / 100 : icon_size * 128 / 100;
     int icon_y = wide_tile ? 8 : 4;
     int name_y = icon_y + icon_size + (wide_tile ? 10 : 8);
     int name_h = h - name_y - 8;
@@ -6441,9 +6494,9 @@ static lv_obj_t *icon_tile(lv_obj_t *parent, const app_item_t *item,
     make_click_forwarder(icon_box);
 
     ui_create_page_icon(icon_box, item->page, item->symbol,
-                        wide_tile ? &lv_font_montserrat_28 :
-                        &lv_font_montserrat_24,
-                        ui_icon_semantic_color(semantic_index), icon_size);
+                        wide_tile ? &lv_font_montserrat_36 :
+                        &lv_font_montserrat_32,
+                        ui_icon_semantic_color(semantic_index), glyph_size);
 
     lv_obj_t *name = label(tile, item->title,
                            wide_tile ? &lv_font_montserrat_18 :
@@ -6544,15 +6597,18 @@ static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
     lv_obj_t *battery_caption;
     lv_obj_t *battery_track;
     lv_obj_t *ip_caption;
-    int battery_y = compact ? 0 : 12;
-    int track_y = compact ? 34 : 44;
-    int ip_y = compact ? 51 : 63;
-    int percent_font = compact ? 20 : 28;
-    int caption_font = compact ? 10 : 11;
+    int battery_y = compact ? 27 : h - 87;
+    int track_y = compact ? 55 : h - 44;
+    int ip_y = compact ? 64 : h - 30;
 
     home_summary_battery_label = NULL;
     home_summary_ip_label = NULL;
     home_summary_battery_fill = NULL;
+    home_summary_weather_icon = NULL;
+    home_summary_weather_temperature = NULL;
+    home_summary_weather_city = NULL;
+    home_summary_battery_icon = NULL;
+    home_summary_battery_tip = NULL;
     home_summary_battery_track_width = w;
 
     lv_obj_set_pos(summary, x, y);
@@ -6563,29 +6619,61 @@ static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
     lv_obj_clear_flag(summary, LV_OBJ_FLAG_SCROLLABLE);
 
     if(!compact) {
-        lv_obj_t *divider = lv_obj_create(summary);
-
-        lv_obj_set_size(divider, w, 1);
-        lv_obj_set_pos(divider, 0, 0);
-        lv_obj_set_style_bg_color(divider, lv_color_hex(0x293440), 0);
-        lv_obj_set_style_bg_opa(divider, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(divider, 0, 0);
-        lv_obj_clear_flag(divider,
-                          LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        home_summary_weather_icon = ui_weather_icon_create(summary, 112);
+        lv_obj_align(home_summary_weather_icon, LV_ALIGN_TOP_MID, 0, 3);
+        home_summary_weather_temperature = label(summary, "--",
+                                                 &lv_font_montserrat_48,
+                                                 0xF2F5F8);
+        lv_obj_set_width(home_summary_weather_temperature, w);
+        lv_obj_set_style_text_align(home_summary_weather_temperature,
+                                    LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_align(home_summary_weather_temperature, LV_ALIGN_TOP_MID, 0, 108);
+        home_summary_weather_city = label(summary, "", &lv_font_montserrat_20,
+                                          0x8B98A8);
+        lv_obj_set_width(home_summary_weather_city, w);
+        lv_label_set_long_mode(home_summary_weather_city, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_align(home_summary_weather_city, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_align(home_summary_weather_city, LV_ALIGN_TOP_MID, 0, 168);
     }
 
-    home_summary_battery_label = label(summary, "--%",
-                                        compact ? &lv_font_montserrat_20 :
-                                        &lv_font_montserrat_28, 0xF2F5F8);
-    lv_obj_align(home_summary_battery_label, LV_ALIGN_TOP_LEFT, 0, battery_y);
+    lv_obj_t *battery_row = lv_obj_create(summary);
+    lv_obj_remove_style_all(battery_row);
+    lv_obj_set_pos(battery_row, 0, battery_y);
+    lv_obj_set_size(battery_row, w, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(battery_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(battery_row, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_column(battery_row, 8, 0);
+    lv_obj_clear_flag(battery_row, LV_OBJ_FLAG_SCROLLABLE);
 
-    battery_caption = label(summary, ui_tr("Battery"),
-                            &lv_font_montserrat_12, 0x9AA4AF);
-    lv_obj_align_to(battery_caption, home_summary_battery_label,
-                    LV_ALIGN_OUT_RIGHT_MID, 8, 0);
+    home_summary_battery_label = label(battery_row, "--%",
+                                       compact ? &lv_font_montserrat_18 :
+                                       &lv_font_montserrat_28, 0x25C281);
+
+    battery_caption = label(battery_row, "BATTERY",
+                            &lv_font_montserrat_12, 0x8B98A8);
+    lv_obj_set_style_translate_y(battery_caption, compact ? -3 : -6, 0);
+    if(compact) {
+        home_summary_battery_icon = lv_obj_create(summary);
+        lv_obj_set_pos(home_summary_battery_icon, w - 23, battery_y + 5);
+        lv_obj_set_size(home_summary_battery_icon, 20, 12);
+        lv_obj_set_style_bg_opa(home_summary_battery_icon, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(home_summary_battery_icon, 1, 0);
+        lv_obj_set_style_border_color(home_summary_battery_icon, lv_color_hex(0x25C281), 0);
+        lv_obj_set_style_radius(home_summary_battery_icon, 3, 0);
+        lv_obj_clear_flag(home_summary_battery_icon, LV_OBJ_FLAG_SCROLLABLE);
+        home_summary_battery_tip = lv_obj_create(summary);
+        lv_obj_set_pos(home_summary_battery_tip, w - 3, battery_y + 8);
+        lv_obj_set_size(home_summary_battery_tip, 3, 6);
+        lv_obj_set_style_bg_color(home_summary_battery_tip, lv_color_hex(0x25C281), 0);
+        lv_obj_set_style_bg_opa(home_summary_battery_tip, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(home_summary_battery_tip, 0, 0);
+        lv_obj_set_style_radius(home_summary_battery_tip, 1, 0);
+        lv_obj_clear_flag(home_summary_battery_tip, LV_OBJ_FLAG_SCROLLABLE);
+    }
 
     battery_track = lv_obj_create(summary);
-    lv_obj_set_size(battery_track, w, 3);
+    lv_obj_set_size(battery_track, w, 5);
     lv_obj_set_pos(battery_track, 0, track_y);
     lv_obj_set_style_bg_color(battery_track, lv_color_hex(0x293440), 0);
     lv_obj_set_style_bg_opa(battery_track, LV_OPA_COVER, 0);
@@ -6594,9 +6682,10 @@ static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
     lv_obj_clear_flag(battery_track,
                       LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
-    home_summary_battery_fill = lv_obj_create(battery_track);
-    lv_obj_set_size(home_summary_battery_fill, 0, 3);
-    lv_obj_set_pos(home_summary_battery_fill, 0, 0);
+    home_summary_battery_fill = lv_obj_create(summary);
+    lv_obj_set_size(home_summary_battery_fill, 0, 5);
+    lv_obj_set_pos(home_summary_battery_fill, 0, track_y);
+    lv_obj_add_flag(home_summary_battery_fill, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_bg_color(home_summary_battery_fill,
                               lv_color_hex(0x25C281), 0);
     lv_obj_set_style_bg_opa(home_summary_battery_fill, LV_OPA_COVER, 0);
@@ -6605,21 +6694,30 @@ static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
     lv_obj_clear_flag(home_summary_battery_fill,
                       LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
-    ip_caption = label(summary, ui_tr("IP address"),
-                       &lv_font_montserrat_12, 0x9AA4AF);
+    ip_caption = label(summary, "IP ADDRESS",
+                       compact ? &lv_font_montserrat_12 : &lv_font_montserrat_14,
+                       0x8B98A8);
     lv_obj_align(ip_caption, LV_ALIGN_TOP_LEFT, 0, ip_y);
 
-    home_summary_ip_label = label(summary, "--", &lv_font_montserrat_12,
+    home_summary_ip_label = label(summary, "--",
+                                   compact ? &lv_font_montserrat_12 : &lv_font_montserrat_16,
                                    0xF2F5F8);
-    lv_obj_set_width(home_summary_ip_label, w);
-    lv_label_set_long_mode(home_summary_ip_label, LV_LABEL_LONG_DOT);
-    lv_obj_align(home_summary_ip_label, LV_ALIGN_TOP_LEFT, 0, ip_y + 14);
+    lv_obj_set_width(home_summary_ip_label, w - (compact ? 68 : 100));
+    lv_obj_set_style_text_align(home_summary_ip_label, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_label_set_long_mode(home_summary_ip_label, LV_LABEL_LONG_CLIP);
+    lv_obj_align(home_summary_ip_label, LV_ALIGN_TOP_RIGHT, 0, ip_y - 1);
+    if(!compact) {
+        ui_weather_bind_summary(home_summary_weather_icon,
+                                home_summary_weather_temperature,
+                                home_summary_weather_city);
+    }
 }
 
 static void home_summary_refresh(void)
 {
     char ip[64];
-    int battery_soc;
+    int battery_soc = 0;
+    bool battery_available = app_get_battery_soc_cached(&battery_soc) == 0;
     int battery_width = 0;
 
     if(!home_summary_ip_label && !home_summary_battery_label) {
@@ -6631,23 +6729,30 @@ static void home_summary_refresh(void)
         snprintf(ip, sizeof(ip), "--");
     }
 
-    if(app_get_battery_soc_cached(&battery_soc) == 0) {
-        char battery_text[12];
-
-        snprintf(battery_text, sizeof(battery_text), "%d%%", battery_soc);
+    if(battery_available) {
         battery_width = home_summary_battery_track_width * battery_soc / 100;
-        if(home_summary_battery_label &&
-           lv_obj_is_valid(home_summary_battery_label)) {
-            lv_label_set_text(home_summary_battery_label, battery_text);
-            lv_obj_set_style_text_color(home_summary_battery_label,
-                                        lv_color_hex(battery_soc <= 15 ?
-                                                     0xEF4D5A : 0xF2F5F8), 0);
+    }
+    uint32_t color = !battery_available ? 0x8B98A8 :
+                     battery_soc <= 15 ? 0xEF4D5A : 0x25C281;
+    if(home_summary_battery_label && lv_obj_is_valid(home_summary_battery_label)) {
+        char battery_text[12] = "--%";
+        if(battery_available) {
+            snprintf(battery_text, sizeof(battery_text), "%d%%", battery_soc);
         }
+        lv_label_set_text(home_summary_battery_label, battery_text);
+        lv_obj_set_style_text_color(home_summary_battery_label, lv_color_hex(color), 0);
     }
 
     if(home_summary_battery_fill &&
        lv_obj_is_valid(home_summary_battery_fill)) {
         lv_obj_set_width(home_summary_battery_fill, battery_width);
+        lv_obj_set_flag(home_summary_battery_fill, LV_OBJ_FLAG_HIDDEN, battery_width == 0);
+    }
+    if(home_summary_battery_icon && lv_obj_is_valid(home_summary_battery_icon)) {
+        lv_obj_set_style_border_color(home_summary_battery_icon, lv_color_hex(color), 0);
+    }
+    if(home_summary_battery_tip && lv_obj_is_valid(home_summary_battery_tip)) {
+        lv_obj_set_style_bg_color(home_summary_battery_tip, lv_color_hex(color), 0);
     }
     if(home_summary_ip_label && lv_obj_is_valid(home_summary_ip_label)) {
         lv_label_set_text(home_summary_ip_label, ip);
@@ -6731,20 +6836,20 @@ static void create_home(lv_obj_t *scr)
 
             home_time_label = NULL;
 
-            lv_obj_t *kicker = label(dash, "DEVICE · T-DISPLAY",
-                                 &lv_font_montserrat_12, 0x9AA4AF);
+            lv_obj_t *kicker = label(dash, "T-DISPLAY-K230",
+                                     &lv_font_montserrat_16, 0x8B98A8);
             lv_obj_align(kicker, LV_ALIGN_TOP_LEFT, 22, 16);
 
-            lv_obj_t *name = label(dash, "K230", &lv_font_montserrat_32,
+            lv_obj_t *name = label(dash, "K230", &lv_font_montserrat_40,
                                    0xF2F5F8);
             lv_obj_align(name, LV_ALIGN_TOP_LEFT, 22, 40);
 
-            date_label = label(dash, "--", &lv_font_montserrat_16, 0x9AA4AF);
+            date_label = label(dash, "--", &lv_font_montserrat_20, 0x8B98A8);
             lv_obj_set_width(date_label, left_w - 44);
             lv_label_set_long_mode(date_label, LV_LABEL_LONG_DOT);
-            lv_obj_align(date_label, LV_ALIGN_TOP_LEFT, 22, 82);
+            lv_obj_align(date_label, LV_ALIGN_TOP_LEFT, 22, 91);
 
-            home_summary_create(dash, 22, body_h - 118, left_w - 44, 110, 0);
+            home_summary_create(dash, 22, 122, left_w - 44, body_h - 130, 0);
             home_summary_refresh();
         } else {
             home_time_label = NULL;
@@ -6767,7 +6872,7 @@ static void create_home(lv_obj_t *scr)
 
     {
         int dash_w = ui_fit_width(scr, margin, 520);
-        int dash_h = 136;
+        int dash_h = 160;
         int apps_y = top + dash_h + 16;
         int apps_h = logical_h - apps_y - margin;
         int tile_w = (logical_w - margin * 2 - 3 * 12) / 4;
@@ -6782,7 +6887,7 @@ static void create_home(lv_obj_t *scr)
 
         home_time_label = NULL;
 
-        lv_obj_t *kicker = label(dash, "DEVICE · T-DISPLAY",
+        lv_obj_t *kicker = label(dash, "T-DISPLAY-K230",
                                  &lv_font_montserrat_12, 0x9AA4AF);
         lv_obj_align(kicker, LV_ALIGN_TOP_LEFT, 18, 10);
 
@@ -6796,7 +6901,21 @@ static void create_home(lv_obj_t *scr)
         lv_obj_align(date_label, LV_ALIGN_TOP_LEFT, 18, 82);
 
         home_summary_create(dash, dash_w - 204, 16, 188, 104, 1);
+        home_summary_weather_icon = ui_weather_icon_create(dash, 26);
+        lv_obj_align(home_summary_weather_icon, LV_ALIGN_TOP_LEFT, 18, 108);
+        home_summary_weather_temperature = label(dash, "--", &lv_font_montserrat_24,
+                                                 0xF2F5F8);
+        lv_obj_align(home_summary_weather_temperature, LV_ALIGN_TOP_LEFT, 52, 105);
+        home_summary_weather_city = label(dash, "", &lv_font_montserrat_16,
+                                          0x9AA4AF);
+        lv_obj_set_width(home_summary_weather_city, dash_w - 220);
+        lv_label_set_long_mode(home_summary_weather_city, LV_LABEL_LONG_DOT);
+        lv_obj_align(home_summary_weather_city, LV_ALIGN_TOP_LEFT, 18, 135);
+
         home_summary_refresh();
+        ui_weather_bind_summary(home_summary_weather_icon,
+                                home_summary_weather_temperature,
+                                home_summary_weather_city);
 
         lv_obj_t *apps = scroll_region(scr, margin, apps_y,
                                        logical_w - margin * 2, apps_h);
@@ -14527,6 +14646,9 @@ static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
     case PAGE_GAMEBOY:
         ui_gameboy_create(scr);
         break;
+    case PAGE_WEATHER:
+        ui_weather_create(scr);
+        break;
     case PAGE_SYSTEM:
         create_system_page(scr);
         break;
@@ -14793,6 +14915,7 @@ int main(void)
     ui_theme_init();
     ui_fonts_init();
     ui_i18n_init();
+    ui_weather_init();
     ui_status_shade_init();
     ui_time_settings_apply_startup();
     ui_nrf52840_manager_startup();
@@ -14945,6 +15068,7 @@ int main(void)
             }
             request_fast_refresh();
         }
+        ui_weather_poll();
         wait_ms = lv_timer_handler();
         {
             int lora_probe_state = ui_lora_hardware_available();

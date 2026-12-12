@@ -221,6 +221,7 @@ set(K230_PHONE_UI_SOURCES
     ui_icons.c
     ui_icon_assets.c
     ui_prefs.c
+    ui_weather.c
     ui_i18n.c
     ui_input.c
     ui_power_manager.c
