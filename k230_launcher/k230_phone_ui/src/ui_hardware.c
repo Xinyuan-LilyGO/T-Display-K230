@@ -4984,7 +4984,7 @@ static void extension_keyboard_repeat_poll(void)
         extension_keyboard_repeat_next_us += EXT_KEY_REPEAT_PERIOD_US;
         emitted++;
     }
-    if(emitted > 0) {
+    if(emitted > 0 && !ui_input_sensitive_active()) {
         fprintf(stderr, "[extension-keyboard] repeat code=%d count=%d\n",
                 extension_keyboard_repeat_code, emitted);
     }

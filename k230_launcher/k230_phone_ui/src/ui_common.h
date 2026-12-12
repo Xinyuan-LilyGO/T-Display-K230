@@ -122,6 +122,7 @@ typedef enum {
     PAGE_STORAGE_EXPAND,
     PAGE_QR_SCANNER,
     PAGE_GAMEBOY,
+    PAGE_HOME_ASSISTANT,
     PAGE_WEATHER,
 } page_id_t;
 

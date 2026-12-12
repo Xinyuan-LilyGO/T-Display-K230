@@ -258,6 +258,7 @@
 #include "ui_gameboy.h"
 #include "ui_nrf52840_dfu.h"
 #include "ui_picoclaw.h"
+#include "ui_home_assistant.h"
 #include "ui_qr_scanner.h"
 #include "ui_prefs.h"
 #include "ui_rtsp.h"
@@ -713,6 +714,7 @@ static const app_item_t app_items[] = {
     {"Rock Paper Scissors", "RPS", 0xEF4D5A, PAGE_AI_RPS},
     {"Xiaozhi", "AI", 0x60A5FA, PAGE_XIAOZHI},
     {"PicoClaw", "PC", 0x38BDF8, PAGE_PICOCLAW},
+    {"Home Assistant", LV_SYMBOL_HOME, 0x38BDF8, PAGE_HOME_ASSISTANT},
     {"RTSP", LV_SYMBOL_VIDEO, 0x22C55E, PAGE_RTSP},
     {"Wi-Fi", "WiFi", 0x25C281, PAGE_WIFI},
 #if K230_ENABLE_DEV_APPS
@@ -917,6 +919,8 @@ static const char *page_name(page_id_t page)
         return "Rock Paper Scissors";
     case PAGE_XIAOZHI:
         return "Xiaozhi";
+    case PAGE_HOME_ASSISTANT:
+        return "Home Assistant";
     case PAGE_PICOCLAW:
         return "PicoClaw";
     case PAGE_RTSP:
@@ -4856,6 +4860,9 @@ static void nav_back(void)
     if(current_page == PAGE_MUSIC && ui_music_handle_back()) {
         return;
     }
+    if(current_page == PAGE_HOME_ASSISTANT && ui_home_assistant_handle_back()) {
+        return;
+    }
     if(current_page == PAGE_PICOCLAW && ui_picoclaw_handle_back()) {
         return;
     }
@@ -5192,6 +5199,10 @@ static void edge_back_event_cb(lv_event_t *event)
             edge_back_direction = 0;
             return;
         }
+        if(current_page == PAGE_HOME_ASSISTANT && ui_home_assistant_handle_back()) {
+            edge_back_direction = 0;
+            return;
+        }
         if(current_page == PAGE_PICOCLAW && ui_picoclaw_handle_back()) {
             trace_ui_action("LVGL_EDGE_BACK_PICOCLAW", current_page);
             edge_back_direction = 0;
@@ -5297,6 +5308,9 @@ static void edge_back_consume_raw_pending(void)
         trace_ui_action("RAW_EDGE_BACK_XIAOZHI_FACE", current_page);
         edge_back_hint_update(pending_direction, pending_y, EDGE_BACK_TRIGGER_PX);
         edge_back_hint_hide();
+        return;
+    }
+    if(current_page == PAGE_HOME_ASSISTANT && ui_home_assistant_handle_back()) {
         return;
     }
     if(current_page == PAGE_PICOCLAW && ui_picoclaw_handle_back()) {
@@ -5674,6 +5688,9 @@ static void back_event_cb(lv_event_t *event)
         trace_ui_action("LVGL_CLICKED_BACK_XIAOZHI_FACE", current_page);
         return;
     }
+    if(current_page == PAGE_HOME_ASSISTANT && ui_home_assistant_handle_back()) {
+        return;
+    }
     if(current_page == PAGE_PICOCLAW && ui_picoclaw_handle_back()) {
         trace_ui_action("LVGL_CLICKED_BACK_PICOCLAW", current_page);
         return;
@@ -5732,6 +5749,9 @@ void app_nav_back(void)
     }
     if(ui_xiaozhi_handle_back()) {
         trace_ui_action("APP_BACK_XIAOZHI_FACE", current_page);
+        return;
+    }
+    if(current_page == PAGE_HOME_ASSISTANT && ui_home_assistant_handle_back()) {
         return;
     }
     if(current_page == PAGE_PICOCLAW && ui_picoclaw_handle_back()) {
@@ -13476,6 +13496,7 @@ static void cleanup_page_state(void)
     ui_ai_apps_cleanup();
     ui_xiaozhi_cleanup();
     ui_picoclaw_cleanup();
+    ui_home_assistant_cleanup();
     ui_rtsp_cleanup();
     ui_video_player_cleanup();
     ui_ble_cleanup();
@@ -14886,6 +14907,9 @@ static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
     case PAGE_XIAOZHI:
         ui_xiaozhi_create(scr);
         break;
+    case PAGE_HOME_ASSISTANT:
+        ui_home_assistant_create(scr);
+        break;
     case PAGE_PICOCLAW:
         ui_picoclaw_create(scr);
         break;
@@ -15142,7 +15166,11 @@ int main(void)
     lv_timer_create(status_bar_update, 3000, NULL);
     ui_wifi_autoconnect_start();
 #if K230_PAGE_SMOKE_TEST
-    if(getenv("K230_CELLULAR_FLOW_TEST") &&
+    if(getenv("K230_HA_UI_TEST")) {
+        app_nav_to_page(PAGE_HOME_ASSISTANT);
+        if(strcmp(getenv("K230_HA_UI_TEST"), "server") == 0) ui_home_assistant_show_server();
+        touch_trace_log("HA_UI_TEST page=%s", getenv("K230_HA_UI_TEST"));
+    } else if(getenv("K230_CELLULAR_FLOW_TEST") &&
        strcmp(getenv("K230_CELLULAR_FLOW_TEST"), "0") != 0) {
         touch_trace_log("CELLULAR_FLOW_TEST_START");
         render_page(PAGE_CELLULAR, LV_SCREEN_LOAD_ANIM_NONE, 0);

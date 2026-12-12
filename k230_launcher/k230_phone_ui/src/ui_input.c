@@ -35,6 +35,7 @@ struct ui_input_inline {
     lv_obj_t *keyboard;
     lv_obj_t *candidate_bar;
     int password_visible;
+    int password_sensitive;
     int hardware_keyboard;
     ui_input_keyboard_mode_t keyboard_mode;
     char pinyin_comp[32];
@@ -54,6 +55,8 @@ struct ui_input_inline {
 typedef struct ui_input_inline ui_input_dialog_state_t;
 
 static ui_input_dialog_state_t *active_dialog;
+static int sensitive_active;
+int ui_input_sensitive_active(void) { return __atomic_load_n(&sensitive_active, __ATOMIC_RELAXED); }
 static ui_input_dialog_state_t *active_inline;
 static ui_input_dialog_state_t *known_inline;
 static int soft_keyboard_enabled = 1;
@@ -199,6 +202,7 @@ void ui_input_dialog_close_active(void)
     }
 
     active_dialog = NULL;
+    __atomic_store_n(&sensitive_active, 0, __ATOMIC_RELAXED);
     if(state->hardware_keyboard) {
         ui_extension_keyboard_set_key_cb(NULL, NULL);
         state->hardware_keyboard = 0;
@@ -507,7 +511,7 @@ static void ui_input_hardware_key_cb(int code, uint32_t key, int pressed,
 
     ui_input_hardware_sync_pinyin_mode(state);
     comp_len = strlen(state->pinyin_comp);
-    ui_input_log("hardware-key title-textarea code=%d key=0x%08X mode=%d comp=%s",
+    if(!state->password_sensitive) ui_input_log("hardware-key title-textarea code=%d key=0x%08X mode=%d comp=%s",
                  code, key, state->keyboard_mode, state->pinyin_comp);
 
     switch(key) {
@@ -854,7 +858,7 @@ static void ui_input_pinyin_update_candidates(ui_input_dialog_state_t *state)
     state->candidate_map[map_i] = "";
     lv_buttonmatrix_set_map(state->candidate_bar, state->candidate_map);
     ui_input_position_hardware_candidate_bar(state);
-    ui_input_log("pinyin candidates mode=%d inline=%d active=%d comp=%s page=%u count=%u shown=%u",
+    if(!state->password_sensitive) ui_input_log("pinyin candidates mode=%d inline=%d active=%d comp=%s page=%u count=%u shown=%u",
                  state->keyboard_mode, state->inline_mode,
                  state == active_inline, state->pinyin_comp,
                  state->pinyin_page, count, shown);
@@ -928,6 +932,7 @@ static void ui_input_keyboard_set_mode(ui_input_dialog_state_t *state,
         return;
     }
 
+    if(state->password_sensitive && mode == UI_INPUT_KBD_PINYIN) mode = UI_INPUT_KBD_LOWER;
     state->keyboard_mode = mode;
     if(mode != UI_INPUT_KBD_PINYIN) {
         state->pinyin_comp[0] = '\0';
@@ -967,7 +972,7 @@ static void ui_input_hardware_sync_pinyin_mode(ui_input_dialog_state_t *state)
     if(!state || !state->hardware_keyboard) {
         return;
     }
-    mode = ui_extension_keyboard_pinyin_enabled() ?
+    mode = !state->password_sensitive && ui_extension_keyboard_pinyin_enabled() ?
            UI_INPUT_KBD_PINYIN : UI_INPUT_KBD_LOWER;
     if(state->keyboard_mode == mode) {
         if(mode == UI_INPUT_KBD_PINYIN) {
@@ -976,6 +981,7 @@ static void ui_input_hardware_sync_pinyin_mode(ui_input_dialog_state_t *state)
         }
         return;
     }
+    if(state->password_sensitive && mode == UI_INPUT_KBD_PINYIN) mode = UI_INPUT_KBD_LOWER;
     state->keyboard_mode = mode;
     if(mode != UI_INPUT_KBD_PINYIN) {
         state->pinyin_comp[0] = '\0';
@@ -1367,7 +1373,7 @@ void ui_input_dialog_open(const ui_input_dialog_config_t *config)
         keyboard_h = screen_h / 2;
     }
     content_w = dialog_w - pad * 2;
-    textarea_w = content_w - (config->password_mode ? 70 : 0);
+    textarea_w = content_w - ((config->password_mode && !config->password_no_reveal) ? 70 : 0);
     button_w = (content_w - button_gap) / 2;
     textarea_y = pad + 50;
     error_y = textarea_y + textarea_h + 8;
@@ -1389,6 +1395,8 @@ void ui_input_dialog_open(const ui_input_dialog_config_t *config)
         return;
     }
     active_dialog = state;
+    state->password_sensitive = config->password_mode;
+    __atomic_store_n(&sensitive_active, config->password_mode, __ATOMIC_RELAXED);
     state->submit_cb = config->submit_cb;
     state->user_data = config->user_data;
     state->min_length = config->min_length;
@@ -1424,6 +1432,7 @@ void ui_input_dialog_open(const ui_input_dialog_config_t *config)
     lv_obj_set_size(state->textarea, textarea_w, textarea_h);
     lv_textarea_set_one_line(state->textarea, true);
     lv_textarea_set_password_mode(state->textarea, config->password_mode ? true : false);
+    if(config->password_no_reveal) lv_textarea_set_password_show_time(state->textarea, 0);
     lv_textarea_set_text(state->textarea,
                          config->initial_text ? config->initial_text : "");
     lv_textarea_set_max_length(state->textarea,
@@ -1450,7 +1459,7 @@ void ui_input_dialog_open(const ui_input_dialog_config_t *config)
     lv_obj_add_event_cb(state->textarea, ui_input_event_cb, LV_EVENT_READY, state);
     lv_obj_add_event_cb(state->textarea, ui_input_event_cb, LV_EVENT_CANCEL, state);
 
-    if(config->password_mode) {
+    if(config->password_mode && !config->password_no_reveal) {
         state->eye_button = lv_obj_create(state->dialog);
         lv_obj_set_pos(state->eye_button, pad + textarea_w + 12, textarea_y);
         lv_obj_set_size(state->eye_button, textarea_h, textarea_h);

@@ -176,6 +176,8 @@ static icon_box_entry_t *icon_box_track(lv_obj_t *box, int semantic_index,
 static const char *ui_icon_name_for_page(page_id_t page)
 {
     switch(page) {
+    case PAGE_HOME_ASSISTANT:
+        return "home_assistant";
     case PAGE_CAMERA:
         return "camera";
     case PAGE_QR_SCANNER:
@@ -306,6 +308,8 @@ static const char *ui_icon_name_for_page(page_id_t page)
 const char *ui_icon_path_for_page(page_id_t page)
 {
     switch(page) {
+    case PAGE_HOME_ASSISTANT:
+        return UI_ICON_FILE("home_assistant");
     case PAGE_CAMERA:
         return UI_ICON_FILE("camera");
     case PAGE_QR_SCANNER:
