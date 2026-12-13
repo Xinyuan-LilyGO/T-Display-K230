@@ -65,3 +65,12 @@ target_compile_options(skin_picker_test PRIVATE -ffunction-sections -fdata-secti
 target_link_options(skin_picker_test PRIVATE -Wl,--gc-sections)
 target_link_libraries(skin_picker_test PRIVATE lvgl::lvgl pthread m)
 add_test(NAME skin_picker_transaction COMMAND skin_picker_test)
+
+add_executable(music_ui_test music_ui_test.c ${SRC}/ui_music_assets.c
+    ${SRC}/ui_common.c ${SRC}/ui_i18n.c ${SRC}/ui_theme.c ${SRC}/ui_theme_config.c)
+target_include_directories(music_ui_test PRIVATE ${SRC} ${LVGL_PARENT})
+target_compile_definitions(music_ui_test PRIVATE ${TEST_FONT_DEFINITIONS})
+target_compile_options(music_ui_test PRIVATE -ffunction-sections -fdata-sections -Wall -Wextra)
+target_link_options(music_ui_test PRIVATE -Wl,--gc-sections)
+target_link_libraries(music_ui_test PRIVATE lvgl::lvgl pthread m)
+add_test(NAME music_ui_flows COMMAND music_ui_test)

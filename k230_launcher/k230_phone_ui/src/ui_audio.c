@@ -2,6 +2,7 @@
 #include "ui_theme.h"
 
 #include "ui_audio.h"
+#include "ui_online_music_backend.h"
 
 #include "ui_hardware.h"
 #include "ui_i18n.h"
@@ -1348,6 +1349,7 @@ static int audio_start_command(const char *cmd, const char *title,
 {
     pid_t pid;
 
+    om_stop();
     if(!cmd || !title || !source) {
         return -1;
     }
@@ -1711,6 +1713,7 @@ static void recorder_restore_input_route_after_playback(void)
 
 static void recorder_start(void)
 {
+    om_stop();
     char path[AUDIO_PATH_MAX];
     char quoted[AUDIO_PATH_MAX * 2];
     char cmd[AUDIO_PATH_MAX * 4];
@@ -1796,6 +1799,7 @@ static void recorder_stop(void)
 
 void ui_audio_stop_for_exclusive_app(const char *reason)
 {
+    om_stop();
     if(recorder_pid > 0) {
         recorder_stop();
     }

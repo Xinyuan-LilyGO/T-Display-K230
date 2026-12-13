@@ -257,6 +257,10 @@ set(K230_PHONE_UI_SOURCES
     ui_rtsp.c
     ui_video_player.c
     ui_audio.c
+    ui_music_assets.c
+    ui_online_music.c
+    ui_online_music_backend.c
+    music_subsonic.c
     ui_mic_spectrum.c
     ui_usb_storage.c
     ui_meshtastic.c
@@ -536,6 +540,7 @@ target_link_libraries(${ui_target} PRIVATE
     swscale
     curl
     cjson
+    crypto
     jpeg
     png
     z

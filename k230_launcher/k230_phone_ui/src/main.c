@@ -240,6 +240,8 @@
 #include "ui_ai_demo.h"
 #include "ui_ai_apps.h"
 #include "ui_audio.h"
+#include "ui_online_music.h"
+#include "ui_online_music_backend.h"
 #include "ui_ble.h"
 #include "ui_cellular.h"
 #include "ui_display_test.h"
@@ -689,6 +691,7 @@ static const app_item_t app_items[] = {
     {"Camera", LV_SYMBOL_VIDEO, 0x3DA5FF, PAGE_CAMERA},
     {"QR Scan", "QR", 0x22C55E, PAGE_QR_SCANNER},
     {"Music", LV_SYMBOL_AUDIO, 0x2563EB, PAGE_MUSIC},
+    {"Online Music", LV_SYMBOL_AUDIO, 0x25C281, PAGE_ONLINE_MUSIC},
     {"Video", LV_SYMBOL_VIDEO, 0xF43F5E, PAGE_VIDEO},
     {"Radio", LV_SYMBOL_VOLUME_MAX, 0x25C281, PAGE_NET_RADIO},
     {"I2S Test", "I2S", 0x14B8A6, PAGE_I2S_TEST},
@@ -830,6 +833,8 @@ static const char *page_name(page_id_t page)
         return "Bluetooth";
     case PAGE_NRF52840_DFU:
         return "nRF52840 DFU";
+    case PAGE_ONLINE_MUSIC:
+        return "Online Music";
     case PAGE_MUSIC:
         return "Music";
     case PAGE_VIDEO:
@@ -1456,6 +1461,7 @@ static void restart_for_display_orientation(const char *value)
     setenv(DISPLAY_ROTATION_ENV, display_orientation_value, 1);
     setenv(DISPLAY_ORIENTATION_ENV, display_orientation_value, 1);
     setenv(DISPLAY_ROTATION_RESTART_ENV, "1", 1);
+    if(current_page == PAGE_ONLINE_MUSIC) setenv("K230_ONLINE_MUSIC_RESUME_UI", "1", 1);
     execl(PHONE_UI_BIN, "k230_phone_ui", NULL);
     touch_trace_log("DISPLAY_ORIENTATION_RESTART_FAILED errno=%d", errno);
 }
@@ -4863,6 +4869,7 @@ static void nav_back(void)
     if(current_page == PAGE_MUSIC && ui_music_handle_back()) {
         return;
     }
+    if(current_page == PAGE_ONLINE_MUSIC && ui_online_music_handle_back()) return;
     if(current_page == PAGE_HOME_ASSISTANT && ui_home_assistant_handle_back()) {
         return;
     }
@@ -5202,6 +5209,10 @@ static void edge_back_event_cb(lv_event_t *event)
             edge_back_direction = 0;
             return;
         }
+        if(current_page == PAGE_ONLINE_MUSIC && ui_online_music_handle_back()) {
+            edge_back_direction = 0;
+            return;
+        }
         if(current_page == PAGE_HOME_ASSISTANT && ui_home_assistant_handle_back()) {
             edge_back_direction = 0;
             return;
@@ -5313,6 +5324,7 @@ static void edge_back_consume_raw_pending(void)
         edge_back_hint_hide();
         return;
     }
+    if(current_page == PAGE_ONLINE_MUSIC && ui_online_music_handle_back()) return;
     if(current_page == PAGE_HOME_ASSISTANT && ui_home_assistant_handle_back()) {
         return;
     }
@@ -5691,6 +5703,7 @@ static void back_event_cb(lv_event_t *event)
         trace_ui_action("LVGL_CLICKED_BACK_XIAOZHI_FACE", current_page);
         return;
     }
+    if(current_page == PAGE_ONLINE_MUSIC && ui_online_music_handle_back()) return;
     if(current_page == PAGE_HOME_ASSISTANT && ui_home_assistant_handle_back()) {
         return;
     }
@@ -5754,6 +5767,7 @@ void app_nav_back(void)
         trace_ui_action("APP_BACK_XIAOZHI_FACE", current_page);
         return;
     }
+    if(current_page == PAGE_ONLINE_MUSIC && ui_online_music_handle_back()) return;
     if(current_page == PAGE_HOME_ASSISTANT && ui_home_assistant_handle_back()) {
         return;
     }
@@ -6286,6 +6300,8 @@ static void status_apply_theme_visibility(void)
     lv_obj_t *battery_item = status_battery_shell_obj ?
         lv_obj_get_parent(status_battery_shell_obj) : NULL;
 
+    if(time_label) status_audio_set_obj_visible(time_label,
+        current_page != PAGE_ONLINE_MUSIC || display_orientation_is_landscape() || status_bar_shade_overlay);
     status_audio_set_obj_visible(status_audio_item_obj,
                                  ui_theme_status_icon_enabled("volume"));
     status_audio_set_obj_visible(location_item,
@@ -13504,6 +13520,7 @@ static void cleanup_page_state(void)
 {
     ui_minecraft_home_leave();
     camera_stop_preview();
+    ui_online_music_cleanup();
     ui_audio_cleanup();
     /* RF Explorer owns the shared LoRa HAL from a cancellable worker.  Stop
      * it before the other radio pages run their unconditional HAL cleanup;
@@ -14708,6 +14725,9 @@ static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
     case PAGE_NRF52840_DFU:
         ui_nrf52840_dfu_create(scr);
         break;
+    case PAGE_ONLINE_MUSIC:
+        ui_online_music_create(scr);
+        break;
     case PAGE_MUSIC:
         ui_music_create(scr);
         break;
@@ -14993,6 +15013,7 @@ static void page_smoke_test_timer_cb(lv_timer_t *timer)
  * Screenshots are requested with the existing Screenshot/SIGUSR1 action. */
 static void layout_v4_test_navigation(lv_timer_t *timer)
 {
+    ui_online_music_test_tick();
     (void)timer;
     FILE *fp = fopen("/tmp/k230_layout_v4_command", "r");
     if(!fp) return;
@@ -15002,7 +15023,7 @@ static void layout_v4_test_navigation(lv_timer_t *timer)
     static const page_id_t pages[] = {PAGE_WIFI, PAGE_RTSP, PAGE_ABOUT, PAGE_DISPLAY,
         PAGE_BATTERY, PAGE_SYSTEM, PAGE_BLE, PAGE_ETHERNET, PAGE_SENSORS,
         PAGE_WEATHER, PAGE_NOTIFICATION_SETTINGS, PAGE_AUDIO_SETTINGS,
-        PAGE_HOME, PAGE_SETTINGS, PAGE_HOME_ASSISTANT};
+        PAGE_HOME, PAGE_SETTINGS, PAGE_HOME_ASSISTANT, PAGE_ONLINE_MUSIC};
     if(n < 2 || index < 0 || index >= (int)(sizeof(pages)/sizeof(pages[0]))) return;
     if(theme >= 0 && theme < UI_THEME_COUNT) ui_theme_apply(theme);
     if(n == 3 && (rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270) && rotation != display_rotation_degrees) app_set_display_rotation_degrees(rotation);
@@ -15028,8 +15049,9 @@ static void ha_ui_smoke_capture(lv_timer_t *timer)
 }
 #endif
 
-int main(void)
+int main(int argc, char **argv)
 {
+    if(argc == 2 && !strcmp(argv[1], "--online-music-stream")) return om_stream_worker();
     lv_display_t *disp;
     char *drm_path;
     const char *input_dev;
@@ -15066,6 +15088,7 @@ int main(void)
     ui_fonts_init();
     ui_i18n_init();
     ui_weather_init();
+    om_init();
     ui_status_shade_init();
     ui_time_settings_apply_startup();
     ui_nrf52840_manager_startup();
@@ -15148,7 +15171,8 @@ int main(void)
     ui_extension_keyboard_register_indev();
     start_power_key_monitor();
 
-    render_page(PAGE_HOME, LV_SCREEN_LOAD_ANIM_NONE, 0);
+    render_page(getenv("K230_ONLINE_MUSIC_RESUME_UI") ? PAGE_ONLINE_MUSIC : PAGE_HOME, LV_SCREEN_LOAD_ANIM_NONE, 0);
+    unsetenv("K230_ONLINE_MUSIC_RESUME_UI");
     lv_timer_create(update_time_labels, 1000, NULL);
     lv_timer_create(status_bar_update, 3000, NULL);
     ui_wifi_autoconnect_start();
