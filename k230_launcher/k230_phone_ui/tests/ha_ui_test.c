@@ -209,10 +209,122 @@ static void long_entity_picker_test(lv_display_t *disp)
     lv_indev_delete(pointer);
     puts("PASS: 862 long entities, four popup boundaries, horizontal/vertical scrolling, pointer selection by full entity ID, wrapped full details and room dropdown");
 }
+static void character_layout_test(lv_display_t *disp)
+{
+    const int themes[] = {UI_THEME_EVA, UI_THEME_CHRISTMAS, UI_THEME_MINECRAFT, UI_THEME_MARIO};
+    const char *names[] = {"Living light", "Smart socket", "Indoor temperature", "Living curtain", "Bedroom AC", "Bedside light"};
+    for(int portrait = 0; portrait < 2; portrait++) {
+        test_w = portrait ? 568 : 1232; test_h = portrait ? 1232 : 568;
+        lv_obj_clean(lv_screen_active());
+        lv_display_set_resolution(disp, test_w, test_h);
+        ui_home_assistant_create(lv_screen_active());
+        lv_timer_pause(timer); /* Deterministic fixture, no network or real credentials. */
+        state.initialized = 1; state.busy = state.stale = 0;
+        state.connection = HA_CLIENT_CONNECTION_CONNECTED;
+        state.config.token_configured = 1;
+        state.entity_count = state.cards.count = 64;
+        for(size_t i = 0; i < 64; i++) {
+            ha_client_entity_t *entity = &state.entities[i];
+            memset(entity, 0, sizeof(*entity));
+            memset(&state.cards.cards[i], 0, sizeof(state.cards.cards[i]));
+            snprintf(entity->entity_id, sizeof(entity->entity_id), "sensor.fixture_%02zu", i);
+            snprintf(entity->name, sizeof(entity->name), "%s %zu", names[i % 6], i + 1);
+            snprintf(entity->state, sizeof(entity->state), "%s", i % 6 == 2 ? "24 °C" : "on");
+            entity->available = 1;
+            entity->power_known = i % 6 != 2 && i % 6 != 3;
+            entity->power_on = i % 2 == 0;
+            entity->capabilities = entity->power_known ? HA_CLIENT_CAP_POWER : 0;
+            if(i % 6 == 0 || i % 6 == 5) {
+                entity->capabilities |= HA_CLIENT_CAP_BRIGHTNESS;
+                entity->brightness = (ha_client_number_t){true, 184};
+            }
+            if(i % 6 == 3) {
+                entity->capabilities |= HA_CLIENT_CAP_COVER_POSITION;
+                entity->cover_position = (ha_client_number_t){true, 45};
+            }
+            if(i % 6 == 4) {
+                entity->capabilities |= HA_CLIENT_CAP_TEMPERATURE;
+                entity->target_temperature = (ha_client_number_t){true, 26};
+                entity->min_temperature = (ha_client_number_t){true, 16};
+                entity->max_temperature = (ha_client_number_t){true, 30};
+                entity->temperature_step = (ha_client_number_t){true, .5};
+                snprintf(entity->temperature_unit, sizeof(entity->temperature_unit), "°C");
+            }
+            snprintf(state.cards.cards[i].entity_id, HA_CLIENT_ENTITY_ID_MAX, "%s", entity->entity_id);
+            snprintf(state.cards.cards[i].room, UI_HA_ROOM_MAX, "%s", i % 2 ? "Bedroom" : "Living");
+        }
+        for(size_t t = 0; t < sizeof(themes) / sizeof(themes[0]); t++) {
+            assert(ui_theme_apply(themes[t]) == 0);
+            card_scroll = 0;
+            if(card_grid) lv_obj_scroll_to_y(card_grid, 0, LV_ANIM_OFF);
+            set_notice("State synchronized");
+            render(); lv_obj_update_layout(root);
+            assert(!lv_obj_has_flag(root, LV_OBJ_FLAG_SCROLLABLE));
+            assert(!lv_obj_has_flag(content, LV_OBJ_FLAG_SCROLLABLE));
+            assert(lv_obj_get_scroll_dir(card_grid) == LV_DIR_VER);
+            assert(visible_cards == 64 && !strcmp(lv_label_get_text(count_label), "64 / 64 Cards"));
+            lv_obj_t *first = lv_obj_get_child(card_grid, 0), *second = lv_obj_get_child(card_grid, 1);
+            assert(portrait ? lv_obj_get_x(first) == lv_obj_get_x(second) : lv_obj_get_y(first) == lv_obj_get_y(second));
+            const lv_image_dsc_t *art = ui_ha_character(themes[t]);
+            assert(art && art->header.h <= 32 && art->header.w <= 66);
+            char path[96];
+            snprintf(path, sizeof(path), "ha-%s-%s.ppm", ui_theme_id(themes[t]), portrait ? "portrait" : "landscape");
+            snapshot(path);
+            lv_area_t filter_before, filter_after;
+            lv_obj_t *filter = find_class(content, &lv_dropdown_class);
+            lv_obj_get_coords(filter, &filter_before);
+            lv_obj_scroll_to_y(card_grid, LV_COORD_MAX, LV_ANIM_OFF);
+            lv_obj_update_layout(root);
+            int bottom = lv_obj_get_scroll_y(card_grid);
+            assert(bottom > 1000 && lv_obj_get_scroll_bottom(card_grid) <= 1);
+            lv_obj_get_coords(filter, &filter_after);
+            assert(!memcmp(&filter_before, &filter_after, sizeof(filter_before)));
+            render(); assert(lv_obj_get_scroll_y(card_grid) == bottom);
+            snprintf(path, sizeof(path), "ha-%s-%s-scroll.ppm", ui_theme_id(themes[t]), portrait ? "portrait" : "landscape");
+            snapshot(path);
+            lv_dropdown_set_selected(find_class(content, &lv_dropdown_class), 1);
+            lv_obj_send_event(find_class(content, &lv_dropdown_class), LV_EVENT_VALUE_CHANGED, NULL);
+            assert(visible_cards == 32 && lv_obj_get_scroll_y(card_grid) == 0);
+            assert(!strcmp(lv_label_get_text(count_label), "32 / 64 Cards"));
+            lv_dropdown_set_selected(find_class(content, &lv_dropdown_class), 0);
+            lv_obj_send_event(find_class(content, &lv_dropdown_class), LV_EVENT_VALUE_CHANGED, NULL);
+            click("Edit panel");
+            snprintf(path, sizeof(path), "ha-%s-%s-edit.ppm", ui_theme_id(themes[t]), portrait ? "portrait" : "landscape");
+            snapshot(path);
+            click("Remove"); assert(draft.count == 63 && visible_cards == 63);
+            click("Cancel"); assert(state.cards.count == 64 && visible_cards == 64);
+            click("Server");
+            snprintf(path, sizeof(path), "ha-%s-%s-server.ppm", ui_theme_id(themes[t]), portrait ? "portrait" : "landscape");
+            snapshot(path);
+            click("Panel");
+            /* Check the actual CJK font path and count label used on device. */
+            assert(ui_i18n_set_language(UI_LANG_ZH) == 0);
+            static const char *zh_names[] = {"客厅灯", "智能插座", "室内温度", "客厅窗帘", "卧室空调", "床头灯"};
+            for(size_t i = 0; i < 64; i++) {
+                snprintf(state.entities[i].name, HA_CLIENT_NAME_MAX, "%s %zu", zh_names[i % 6], i + 1);
+                snprintf(state.cards.cards[i].room, UI_HA_ROOM_MAX, "%s", i % 2 ? "卧室" : "客厅");
+            }
+            render();
+            assert(strstr(lv_label_get_text(count_label), "张卡片"));
+            snprintf(path, sizeof(path), "ha-%s-%s-zh.ppm", ui_theme_id(themes[t]), portrait ? "portrait" : "landscape");
+            snapshot(path);
+            assert(ui_i18n_set_language(UI_LANG_EN) == 0);
+            for(size_t i = 0; i < 64; i++) {
+                snprintf(state.entities[i].name, HA_CLIENT_NAME_MAX, "%s %zu", names[i % 6], i + 1);
+                snprintf(state.cards.cards[i].room, UI_HA_ROOM_MAX, "%s", i % 2 ? "Bedroom" : "Living");
+            }
+        }
+        ui_home_assistant_cleanup();
+    }
+    puts("PASS: four character palettes, 64 cards, three landscape columns, portrait stack, fixed header/filter/footer, end-of-list access, retained scroll after redraw, filtered count, remove/cancel and configuration pages");
+}
 int main(void)
 {
     unlink("/tmp/k230-ha-ui-test-cards.bin");
     lv_init();
+#if LV_USE_FREETYPE
+    assert(ui_fonts_init() == 0);
+#endif
     lv_display_t *disp = lv_display_create(test_w, test_h);
     static unsigned char pixels[1232 * 64 * 4];
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_XRGB8888);
@@ -249,8 +361,7 @@ int main(void)
     lv_slider_set_value(slider, 0, LV_ANIM_OFF); lv_obj_send_event(slider, LV_EVENT_RELEASED, NULL); settle();
     assert(find_entity("cover.living_curtain")->cover_position.value == 0);
     grid = lv_obj_get_child(content, -1);
-    slider = find_class(lv_obj_get_child(grid, 3), &lv_slider_class); assert(slider);
-    lv_slider_set_value(slider, 265, LV_ANIM_OFF); lv_obj_send_event(slider, LV_EVENT_RELEASED, NULL); settle();
+    click("+"); settle();
     assert(find_entity("climate.bedroom")->target_temperature.value == 26.5);
     lv_obj_t *filter = find_class(content, &lv_dropdown_class); assert(filter);
     lv_dropdown_set_selected(filter, 1); lv_obj_send_event(filter, LV_EVENT_VALUE_CHANGED, NULL); tick(30);
@@ -298,6 +409,7 @@ int main(void)
     configure("https://empty.invalid"); assert(state.entity_count == 0 && state.cards.count == 0);
     ui_home_assistant_handle_back(); assert(label_named(content, "No entities available. Refresh or check the server"));
     ui_home_assistant_cleanup(); ui_ha_backend_stop();
+    character_layout_test(disp);
     long_entity_picker_test(disp);
     puts("PASS: configuration, masked soft/hardware input, async failures, same-domain identity, zero brightness, card edit/rebind/delete/cancel/persistence, four orientations, twelve themes, unavailable/offline controls");
     return 0;

@@ -92,6 +92,18 @@ static const theme_map_t sakura_map[] = {
 
 /* Christmas palette follows the Launcher and Connections reference artwork. */
 static const theme_map_t christmas_map[] = {
+    {UI_THEME_HA_BAR_INK, 0xF7EFDF},
+    /* Approved Home Assistant character-panel colors. */
+    {UI_THEME_HA_BG, 0x0A2019},
+    {UI_THEME_HA_BAR, 0x0A2019},
+    {UI_THEME_HA_SURFACE, 0x183B30},
+    {UI_THEME_HA_EDGE, 0x426650},
+    {UI_THEME_HA_INK, 0xF7EFDF},
+    {UI_THEME_HA_MUTED, 0xAEC9B9},
+    {UI_THEME_HA_ACCENT, 0x9FD5B5},
+    {UI_THEME_HA_ON, 0x254E3E},
+    {UI_THEME_HA_DANGER, 0xF4AFB8},
+
     {0x0B0F14, 0x0A2019}, {0x0B0D10, 0x0A2019}, {0x05070A, 0x091D17},
     {0x101418, 0x0A2019}, {0x0B1016, 0x0A2019},
     {0x171F28, 0x183B30}, {0x171B20, 0x18372D},
@@ -134,6 +146,18 @@ static const theme_map_t liquid_glass_map[] = {
 
 /* Reference-inspired pixel adventure and Unit-01 chrome. */
 static const theme_map_t mario_map[] = {
+    {UI_THEME_HA_BAR_INK, 0xFFF4CC},
+    /* Approved Home Assistant character-panel colors. */
+    {UI_THEME_HA_BG, 0xA5D4FA},
+    {UI_THEME_HA_BAR, 0x192F4D},
+    {UI_THEME_HA_SURFACE, 0xFFF4CC},
+    {UI_THEME_HA_EDGE, 0xD9BE89},
+    {UI_THEME_HA_INK, 0x1E3C5B},
+    {UI_THEME_HA_MUTED, 0x705735},
+    {UI_THEME_HA_ACCENT, 0x35975B},
+    {UI_THEME_HA_ON, 0xCBE9CF},
+    {UI_THEME_HA_DANGER, 0xAF372D},
+
     {0x0B0F14, 0xA5D4FA}, {0x0B0D10, 0x192F4D}, {0x05070A, 0x91C5F1},
     {0x171F28, 0xFFF4CC}, {0x19222C, 0xE7F4FF}, {0x171B20, 0xFFF4CC},
     {0x151B22, 0xFFF4CC}, {0x101820, 0xFFF4CC}, {0x293440, 0xD9BE89},
@@ -144,6 +168,18 @@ static const theme_map_t mario_map[] = {
     {0x2B6852, 0x35975B}, {0xF5A524, 0x9A5D16}, {0xEF4D5A, 0xAF372D},
 };
 static const theme_map_t eva_map[] = {
+    {UI_THEME_HA_BAR_INK, 0xEEE6FA},
+    /* Approved Home Assistant character-panel colors. */
+    {UI_THEME_HA_BG, 0x141220},
+    {UI_THEME_HA_BAR, 0x101018},
+    {UI_THEME_HA_SURFACE, 0x251B39},
+    {UI_THEME_HA_EDGE, 0x594376},
+    {UI_THEME_HA_INK, 0xEEE6FA},
+    {UI_THEME_HA_MUTED, 0xB9ABCE},
+    {UI_THEME_HA_ACCENT, 0xC4F45C},
+    {UI_THEME_HA_ON, 0x3A3944},
+    {UI_THEME_HA_DANGER, 0xF37592},
+
     {0x0B0F14, 0x141220}, {0x0B0D10, 0x101018}, {0x05070A, 0x100D1B},
     {0x171F28, 0x251B39}, {0x19222C, 0x201A2D}, {0x171B20, 0x251B39},
     {0x151B22, 0x251B39}, {0x101820, 0x251B39}, {0x293440, 0x594376},
@@ -156,6 +192,18 @@ static const theme_map_t eva_map[] = {
 
 /* Grass, parchment and stone from the Minecraft Launcher reference. */
 static const theme_map_t minecraft_map[] = {
+    {UI_THEME_HA_BAR_INK, 0xF0EDDC},
+    /* Approved Home Assistant character-panel colors. */
+    {UI_THEME_HA_BG, 0x242C23},
+    {UI_THEME_HA_BAR, 0x202722},
+    {UI_THEME_HA_SURFACE, 0x354238},
+    {UI_THEME_HA_EDGE, 0x66755A},
+    {UI_THEME_HA_INK, 0xF0EDDC},
+    {UI_THEME_HA_MUTED, 0xBAC5AD},
+    {UI_THEME_HA_ACCENT, 0xC6DF84},
+    {UI_THEME_HA_ON, 0x42563B},
+    {UI_THEME_HA_DANGER, 0xFFACA4},
+
     {0x0B0F14,0x74B8DF},{0x0B0D10,0x252C27},{0x05070A,0x6AB1D9},
     {0x171F28,0xF0E8CF},{0x171B20,0xF0E8CF},{0x151B22,0xF0E8CF},
     {0x101820,0xF0E8CF},{0x19222C,0xE4DBC0},{0x293440,0xA29B7D},
@@ -318,30 +366,53 @@ static uint32_t lookup_map(int theme, uint32_t canonical)
             return map[i].mapped;
         }
     }
+    /* Other skins inherit their existing Launcher roles. */
+    switch(canonical) {
+    case UI_THEME_HA_BG: return lookup_map(theme, 0x0B0F14);
+    case UI_THEME_HA_BAR: return lookup_map(theme, 0x0B0D10);
+    case UI_THEME_HA_BAR_INK:
+    case UI_THEME_HA_INK: return lookup_map(theme, 0xF2F5F8);
+    case UI_THEME_HA_SURFACE: return lookup_map(theme, 0x151B22);
+    case UI_THEME_HA_EDGE: return lookup_map(theme, 0x293440);
+    case UI_THEME_HA_MUTED: return lookup_map(theme, 0x9AA4AF);
+    case UI_THEME_HA_ACCENT: return lookup_map(theme, 0x25C281);
+    case UI_THEME_HA_ON: return lookup_map(theme, 0x203B32);
+    case UI_THEME_HA_DANGER: return lookup_map(theme, 0xEF4D5A);
+    default: break;
+    }
     return 0;
 }
 
 static uint32_t custom_color(uint32_t canonical)
 {
     switch(canonical) {
+    case UI_THEME_HA_BG:
+    case UI_THEME_HA_BAR:
     case 0x0B0F14:
     case 0x05070A:
     case 0x101418:
         return active_custom()->background;
     case 0x171F28: return active_custom()->surface;
+    case UI_THEME_HA_SURFACE:
     case 0x171B20:
     case 0x151B22:
     case 0x101820:
     case 0x121923:
         return active_custom()->panel;
+    case UI_THEME_HA_EDGE:
     case 0x293440: return active_custom()->border;
+    case UI_THEME_HA_INK:
+    case UI_THEME_HA_BAR_INK:
     case 0xF2F5F8: return active_custom()->text;
+    case UI_THEME_HA_MUTED:
     case 0x8B98A8:
     case 0x9AA4AF: return active_custom()->muted;
+    case UI_THEME_HA_ACCENT:
     case 0x25C281: return active_custom()->accent;
     case 0x1F3B2E: return active_custom()->success;
     case 0x2B6852: return active_custom()->success;
     case 0xF5A524: return active_custom()->warning;
+    case UI_THEME_HA_DANGER:
     case 0xEF4D5A: return active_custom()->danger;
     case 0x222832: return active_custom()->button;
     case 0x2D3744: return active_custom()->button_pressed;
@@ -349,6 +420,7 @@ static uint32_t custom_color(uint32_t canonical)
     case 0x2B3642:
     case 0xFFFFFF:
         return active_custom()->control;
+    case UI_THEME_HA_ON:
     case 0x203B32: return active_custom()->control_active;
     default: return 0;
     }

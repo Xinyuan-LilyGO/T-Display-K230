@@ -37,6 +37,7 @@ static const ui_translation_t ui_translations[] = {
     { "Edit card", "编辑卡片", "カード編集" },
     { "Save card", "保存卡片", "カード保存" },
     { "All rooms", "全部房间", "すべての部屋" },
+    { "Cards", "张卡片", "枚のカード" },
     { "Unassigned", "未分配", "未割り当て" },
     { "Room", "房间", "部屋" },
     { "Card name", "卡片名称", "カード名" },

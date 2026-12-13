@@ -14,7 +14,7 @@ add_library(lvgl::lvgl ALIAS lvgl)
 target_compile_definitions(lvgl PUBLIC LV_CONF_PATH="${CMAKE_CURRENT_SOURCE_DIR}/lv_conf.h" LV_KCONFIG_IGNORE)
 target_include_directories(lvgl PUBLIC "${LVGL_SOURCE_DIR}")
 set(SRC "${CMAKE_CURRENT_SOURCE_DIR}/../src")
-add_executable(ha_ui_test ha_ui_test.c ${SRC}/ui_ha_backend.c ${SRC}/ui_ha_mock.c
+add_executable(ha_ui_test ha_ui_test.c ${SRC}/ui_ha_backend.c ${SRC}/ui_ha_mock.c ${SRC}/ui_ha_assets.c
     ${SRC}/ui_common.c ${SRC}/ui_input.c ${SRC}/ui_i18n.c ${SRC}/ui_theme.c ${SRC}/ui_theme_config.c)
 get_filename_component(LVGL_PARENT "${LVGL_SOURCE_DIR}" DIRECTORY)
 target_include_directories(ha_ui_test PRIVATE ${SRC} ${LVGL_PARENT})
@@ -34,10 +34,9 @@ add_test(NAME minecraft_chase_lifecycle COMMAND minecraft_test)
 
 option(UI_TEST_FREETYPE "Render local CJK evidence using host FreeType" OFF)
 if(UI_TEST_FREETYPE)
-    # The native compiler container supplies the host FreeType development files.
+    find_package(Freetype REQUIRED)
     target_compile_definitions(lvgl PUBLIC LV_USE_FREETYPE=1)
-    target_include_directories(lvgl PUBLIC /usr/include/freetype2)
-    target_link_libraries(lvgl PUBLIC freetype)
+    target_link_libraries(lvgl PUBLIC Freetype::Freetype)
     set(TEST_FONT_DEFINITIONS
         UI_CJK_FONT_PATH="${SRC}/fonts/ALIBABA-PUHUITI-MEDIUM.TTF"
         UI_SC_FONT_PATH="${SRC}/fonts/NotoSansSC-Regular.otf"

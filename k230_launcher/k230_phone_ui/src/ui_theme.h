@@ -13,6 +13,17 @@ extern "C" {
 #define UI_THEME_BUILTIN_COUNT 11
 #define UI_THEME_CUSTOM 11
 #define UI_THEME_COUNT 12
+/* Home Assistant roles use the approved panel palette and tracked live updates. */
+#define UI_THEME_HA_BG      0x0B1015
+#define UI_THEME_HA_BAR     0x0C1116
+#define UI_THEME_HA_BAR_INK 0xC1CDDA
+#define UI_THEME_HA_SURFACE 0x151C23
+#define UI_THEME_HA_EDGE    0x26313B
+#define UI_THEME_HA_INK     0xF1F4F7
+#define UI_THEME_HA_MUTED   0x99A3AE
+#define UI_THEME_HA_ACCENT  0x26C180
+#define UI_THEME_HA_ON      0x203C33
+#define UI_THEME_HA_DANGER  0xEE4C59
 void ui_theme_init(void);
 int ui_theme_index(const char *id);
 const char *ui_theme_id(int index);

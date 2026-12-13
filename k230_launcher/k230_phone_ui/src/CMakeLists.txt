@@ -262,6 +262,7 @@ set(K230_PHONE_UI_SOURCES
     ui_meshtastic.c
     ui_xiaozhi.c
     ui_home_assistant.c
+    ui_ha_assets.c
     ui_ha_backend.c
     ui_picoclaw.c
     ui_qr_scanner.c
