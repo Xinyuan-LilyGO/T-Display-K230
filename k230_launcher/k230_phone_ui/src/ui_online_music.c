@@ -93,7 +93,7 @@ static void update(void){
     if(seek_slider){lv_slider_set_range(seek_slider,0,state.duration>0?state.duration:1);if(!dragging)lv_slider_set_value(seek_slider,state.elapsed,LV_ANIM_OFF);if(state.duration>0)lv_obj_remove_state(seek_slider,LV_STATE_DISABLED);else lv_obj_add_state(seek_slider,LV_STATE_DISABLED);}
     if(time_label){char b[96];snprintf(b,sizeof(b),"%d:%02d / %d:%02d",state.elapsed/60,state.elapsed%60,state.duration/60,state.duration%60);lv_label_set_text(time_label,b);}
     if(cover_image&&cover_revision!=state.cover_revision){cover_revision=state.cover_revision;
-        if(om_copy_cover(cover_pixels,cover_revision)){memset(&cover_dsc,0,sizeof(cover_dsc));cover_dsc.header.magic=LV_IMAGE_HEADER_MAGIC;cover_dsc.header.cf=LV_COLOR_FORMAT_RGB565;cover_dsc.header.w=OM_COVER_SIZE;cover_dsc.header.h=OM_COVER_SIZE;cover_dsc.header.stride=OM_COVER_SIZE*2;cover_dsc.data_size=sizeof(cover_pixels);cover_dsc.data=cover_pixels;lv_image_set_src(cover_image,&cover_dsc);lv_obj_remove_flag(cover_image,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(cover_placeholder,LV_OBJ_FLAG_HIDDEN);}
+        if(cover_id[0]&&om_copy_cover(cover_pixels,cover_revision)){memset(&cover_dsc,0,sizeof(cover_dsc));cover_dsc.header.magic=LV_IMAGE_HEADER_MAGIC;cover_dsc.header.cf=LV_COLOR_FORMAT_RGB565;cover_dsc.header.w=OM_COVER_SIZE;cover_dsc.header.h=OM_COVER_SIZE;cover_dsc.header.stride=OM_COVER_SIZE*2;cover_dsc.data_size=sizeof(cover_pixels);cover_dsc.data=cover_pixels;lv_image_set_src(cover_image,&cover_dsc);lv_obj_remove_flag(cover_image,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(cover_placeholder,LV_OBJ_FLAG_HIDDEN);}
         else {lv_obj_add_flag(cover_image,LV_OBJ_FLAG_HIDDEN);lv_obj_remove_flag(cover_placeholder,LV_OBJ_FLAG_HIDDEN);}}
 }
 static void render(void){if(!root)return;lv_obj_clean(root);body=NULL;mini_title=mini_play=play_label=time_label=state_label=seek_slider=cover_image=cover_placeholder=NULL;dragging=0;
@@ -156,6 +156,7 @@ static void tick(lv_timer_t *t){(void)t;if(!root)return;ms_item previous=state.c
     int redraw=state.content_revision!=rendered_content_revision||state.busy!=rendered_busy||state.action!=rendered_action||strcmp(previous.id,state.current.id)||last_theme!=ui_theme_current();
     if(!state.busy&&state.error==MS_OK&&state.action==OM_ALBUM&&page==ALBUM){detail=state.result;if(autoplay_id[0]){for(int i=0;i<detail.count;i++)if(!strcmp(detail.items[i].id,autoplay_id)){autoplay_id[0]=0;play_detail(i);return;}autoplay_id[0]=0;}}
     if(!state.busy&&state.action==OM_SAVE&&state.error==MS_OK&&page==SERVER){ms_erase(&draft,sizeof(draft));page=LIBRARY;om_submit(OM_LIBRARY,NULL,0,NULL);redraw=1;}
+    if(strcmp(previous.id,state.current.id)) cover_id[0]=0;
     if(redraw)render();else update();
     const char *id=page==PLAYER?state.current.cover:page==ALBUM?detail.parent.cover:"";
     if(!state.busy&&id[0]&&strcmp(id,cover_id)){snprintf(cover_id,sizeof(cover_id),"%s",id);om_submit(OM_COVER,id,0,NULL);}

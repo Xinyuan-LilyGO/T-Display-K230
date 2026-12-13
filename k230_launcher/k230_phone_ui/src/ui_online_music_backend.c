@@ -200,6 +200,7 @@ int om_submit(om_action a,const char *v,int offset,const ms_config *c){
     om_init();if(!initialized)return 0;
     pthread_mutex_lock(&lock);generation++;ms_erase(&pending,sizeof(pending));pending.action=a;pending.offset=offset<0?0:offset;pending.generation=generation;pending.config=c?*c:config;
     snprintf(pending.value,sizeof(pending.value),"%s",v?v:"");queued=1;
+    if(a==OM_COVER){cover_valid=0;view.cover_revision++;}
     if(a!=OM_COVER){view.busy=1;view.action=a;view.error=MS_OK;view.revision++;}
     pthread_mutex_unlock(&lock);return 1;
 }

@@ -7,6 +7,7 @@
 static om_view mock;
 static ms_config mock_config={.url="https://music.example.com",.user="fixture",.password="fixture"};
 static om_action submitted;
+static int mock_cover_available;
 static int test_w=568,test_h=1232,volume_value=30,seek_value=-1,play_count,pause_count,stop_count;
 int app_display_logical_width(void){return test_w;}
 int app_display_logical_height(void){return test_h;}
@@ -19,14 +20,14 @@ int ui_prefs_set(const char *k,const char *v){(void)k;(void)v;return 0;}
 void om_init(void){}
 void om_get_view(om_view *v){*v=mock;}
 void om_get_config(ms_config *c){*c=mock_config;}
-int om_submit(om_action a,const char *v,int n,const ms_config *c){(void)v;(void)n;(void)c;submitted=a;mock.busy=1;mock.action=a;return 1;}
+int om_submit(om_action a,const char *v,int n,const ms_config *c){(void)v;(void)n;(void)c;submitted=a;if(a==OM_COVER){mock.cover_revision++;return 1;}mock.busy=1;mock.action=a;return 1;}
 void om_play_album(const ms_result *r,int i){play_count++;mock.current=r->items[i];mock.index=i;mock.queue_count=r->count;mock.state=OM_PLAYING;mock.duration=mock.current.duration;}
 void om_toggle(void){pause_count++;mock.state=mock.state==OM_PAUSED?OM_PLAYING:OM_PAUSED;}
 void om_next(int i){mock.index+=i;}
 void om_seek(int i){seek_value=i;}
 void om_stop(void){}
 int om_active(void){return mock.queue_count>0;}
-int om_copy_cover(void *p,unsigned r){(void)p;(void)r;return 0;}
+int om_copy_cover(void *p,unsigned r){(void)r;if(mock_cover_available)memset(p,127,OM_COVER_BYTES);return mock_cover_available;}
 void ms_erase(void *p,size_t n){memset(p,0,n);}
 const char *ms_error_text(ms_error e){return e==MS_AUTH?"Login failed":"Connected";}
 void ui_audio_stop_for_exclusive_app(const char *s){(void)s;stop_count++;}
@@ -46,6 +47,8 @@ int main(void){lv_init();ui_theme_init();ui_fonts_init();lv_display_t *d=lv_disp
  page=SERVER;render();click("••••••••");assert(input_config.password_mode&&input_config.password_no_reveal);input_done("fixture-new",(void *)2);assert(!find(root,"fixture-new"));click("测试连接");assert(submitted==OM_TEST);
  mock.busy=0;mock.error=MS_AUTH;tick(NULL);assert(find(root,"Login failed"));
  fill_album();page=ALBUM;state=mock;detail=mock.result;render();click("播放专辑");assert(page==PLAYER&&play_count==1&&stop_count==1);tick(NULL);click(LV_SYMBOL_PAUSE);tick(NULL);assert(mock.state==OM_PAUSED&&pause_count==1);
+ strcpy(mock.current.cover,"fixture-cover");mock_cover_available=1;tick(NULL);tick(NULL);assert(!lv_obj_has_flag(cover_image,LV_OBJ_FLAG_HIDDEN));
+ strcpy(mock.current.id,"song-without-cover");mock.current.cover[0]=0;tick(NULL);assert(lv_obj_has_flag(cover_image,LV_OBJ_FLAG_HIDDEN));
  lv_slider_set_value(seek_slider,35,LV_ANIM_OFF);lv_obj_send_event(seek_slider,LV_EVENT_PRESSED,NULL);lv_obj_send_event(seek_slider,LV_EVENT_RELEASED,NULL);assert(seek_value==35);
  for(int theme=0;theme<UI_THEME_BUILTIN_COUNT;theme++)for(int landscape=0;landscape<2;landscape++){
   test_w=landscape?1232:568;test_h=landscape?568:1232;lv_display_set_resolution(d,test_w,test_h);ui_theme_apply(theme);ui_online_music_cleanup();lv_obj_clean(screen);ui_online_music_create(screen);page=PLAYER;state=mock;render();lv_obj_update_layout(root);
