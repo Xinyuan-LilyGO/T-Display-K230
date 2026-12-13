@@ -1,3 +1,4 @@
+#include "ui_layout_v4.h"
 #include "ui_theme.h"
 
 #include "ui_hardware.h"
@@ -11,6 +12,8 @@
 #include "ui_xiaozhi.h"
 
 #include <dirent.h>
+#include <math.h>
+#include <limits.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <gpiod.h>
@@ -310,6 +313,16 @@ typedef struct {
 } sensor_reading_t;
 
 static int sensor_read_aht20(sensor_reading_t *reading);
+#define SENSOR_HISTORY_COUNT 181
+#define SENSOR_SAMPLE_US 10000000ULL
+static struct { uint64_t time; int32_t value[3]; } sensor_history[SENSOR_HISTORY_COUNT];
+static unsigned sensor_history_start, sensor_history_count;
+static uint64_t sensor_last_sample;
+static sensor_reading_t sensor_cached;
+static pthread_mutex_t sensor_history_lock = PTHREAD_MUTEX_INITIALIZER;
+static lv_obj_t *sensor_charts[3], *sensor_axes[3], *sensor_ranges[3];
+static lv_chart_series_t *sensor_series[3];
+
 
 typedef struct {
     int scanned;
@@ -6428,12 +6441,35 @@ static void fan_apply_policy_once(void)
     fan_apply_duty(target);
 }
 
+static void sensor_history_sample(void)
+{
+    uint64_t now = ui_monotonic_us();
+    if(sensor_last_sample && now - sensor_last_sample < SENSOR_SAMPLE_US) return;
+    sensor_reading_t reading = {0}; double cpu = 0;
+    int aht_ok = sensor_read_aht20(&reading) == 0;
+    int cpu_ok = sensor_read_cpu_temp(&cpu) == 0;
+    pthread_mutex_lock(&sensor_history_lock);
+    sensor_last_sample = now; sensor_cached = reading;
+    unsigned index = (sensor_history_start + sensor_history_count) % SENSOR_HISTORY_COUNT;
+    if(sensor_history_count == SENSOR_HISTORY_COUNT) sensor_history_start = (sensor_history_start + 1) % SENSOR_HISTORY_COUNT;
+    else sensor_history_count++;
+    while(sensor_history_count > 1 && now - sensor_history[sensor_history_start].time > 1800000000ULL) {
+        sensor_history_start = (sensor_history_start + 1) % SENSOR_HISTORY_COUNT; sensor_history_count--;
+    }
+    sensor_history[index].time = now;
+    sensor_history[index].value[0] = aht_ok && isfinite(reading.temp_c) ? (int32_t)lround(reading.temp_c * 10) : LV_CHART_POINT_NONE;
+    sensor_history[index].value[1] = aht_ok && isfinite(reading.humidity_pct) ? (int32_t)lround(reading.humidity_pct * 10) : LV_CHART_POINT_NONE;
+    sensor_history[index].value[2] = cpu_ok && isfinite(cpu) ? (int32_t)lround(cpu * 10) : LV_CHART_POINT_NONE;
+    pthread_mutex_unlock(&sensor_history_lock);
+}
+
 static void *hardware_thread_entry(void *arg)
 {
     (void)arg;
 
     while(!hardware_thread_stop) {
         boot0_toggle_poll();
+        sensor_history_sample();
         fan_apply_policy_once();
         battery_low_shutdown_poll();
         extension_keyboard_auto_detect_poll();
@@ -7040,9 +7076,9 @@ static void audio_update_page(void)
     if(audio_status_label) {
         snprintf(text, sizeof(text), "%s  GPIO34=%s  route=%s",
                  external ? ui_tr("External speaker") : ui_tr("Headphones"),
-                 external ? "high" : "low",
+                 amp_gpio_enabled < 0 ? "unknown" : (amp_gpio_enabled ? "high" : "low"),
                  audio_external_route_supported == 0 ? "missing" :
-                 (external ? "external" : "codec"));
+                 (audio_external_route < 0 ? "unknown" : (audio_external_route ? "external" : "codec")));
         lv_label_set_text(audio_status_label, text);
     }
 }
@@ -7095,7 +7131,7 @@ static void audio_settings_add_volume(lv_obj_t *body, int y, int x, int w)
 {
     lv_obj_t *slider;
     lv_obj_t *title;
-    int group_w = w * 85 / 100;
+    int group_w = w;
     int group_x;
     int slider_x;
     int slider_w;
@@ -7119,7 +7155,7 @@ static void audio_settings_add_volume(lv_obj_t *body, int y, int x, int w)
     lv_obj_set_pos(title, group_x, y);
     lv_obj_set_width(title, group_w - value_w - 12);
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
-    audio_settings_volume_label = ui_label(body, "--", &lv_font_montserrat_18,
+    audio_settings_volume_label = ui_label(body, "--", &lv_font_montserrat_32,
                                            0x3DA5FF);
     lv_obj_set_pos(audio_settings_volume_label,
                    group_x + group_w - value_w, y + 2);
@@ -7131,14 +7167,15 @@ static void audio_settings_add_volume(lv_obj_t *body, int y, int x, int w)
     slider = lv_slider_create(body);
     audio_settings_volume_slider = slider;
     lv_obj_set_pos(slider, slider_x, y + 54);
-    lv_obj_set_size(slider, slider_w, 24);
+    v4_slider(slider, slider_w - 20);
+    lv_obj_set_x(slider, slider_x + 10);
     lv_slider_set_range(slider, 0, ui_audio_get_volume_max());
     lv_slider_set_value(slider, ui_audio_get_volume_value(), LV_ANIM_OFF);
     lv_obj_set_style_bg_color(slider, lv_color_hex(0x2A3037), LV_PART_MAIN);
     lv_obj_set_style_bg_color(slider, lv_color_hex(0x3DA5FF),
                               LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(slider, lv_color_hex(0xF2F5F8), LV_PART_KNOB);
-    lv_obj_set_style_height(slider, 24, LV_PART_MAIN);
+    lv_obj_set_style_height(slider, 40, LV_PART_MAIN);
     lv_obj_set_style_width(slider, 30, LV_PART_KNOB);
     lv_obj_set_style_height(slider, 30, LV_PART_KNOB);
     lv_obj_add_event_cb(slider, audio_settings_volume_event_cb,
@@ -7149,52 +7186,21 @@ static void audio_settings_add_volume(lv_obj_t *body, int y, int x, int w)
 
 void ui_audio_settings_create(lv_obj_t *scr)
 {
-    lv_obj_t *body;
-    lv_obj_t *title;
-    int inset = 20;
-    int content_w;
-    int button_gap = 16;
-    int button_w;
-
-    ui_create_header(scr, "Audio");
-    body = ui_scroll_panel(scr, 24, ui_page_top_y(154), 520,
-                           ui_body_height(154));
-    lv_obj_set_style_bg_color(body, lv_color_hex(0x101418), 0);
-    content_w = hardware_content_width(body, inset);
-    button_w = (content_w - button_gap) / 2;
-    if(button_w > 280) {
-        button_w = 280;
-    }
-
-    title = ui_label(body, "Audio settings", &lv_font_montserrat_24, 0xF2F5F8);
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, inset, 0);
-
-    audio_settings_add_volume(body, 70, inset, content_w);
-
-    audio_status_label = ui_label(body, "--", &lv_font_montserrat_18, 0x9AA4AF);
-    lv_obj_set_width(audio_status_label, content_w);
-    lv_label_set_long_mode(audio_status_label, LV_LABEL_LONG_DOT);
-    lv_obj_align(audio_status_label, LV_ALIGN_TOP_LEFT, inset, 188);
-
-    audio_headphones_btn = ui_command_button(body, inset, 256, button_w,
-                                             "Headphones", 0x3DA5FF);
-    lv_obj_add_event_cb(audio_headphones_btn, audio_output_event_cb,
-                        LV_EVENT_CLICKED, (void *)AUDIO_OUTPUT_HEADPHONES);
-    audio_external_btn = ui_command_button(body, inset + button_w + button_gap,
-                                           256, button_w,
-                                           "External speaker", 0x25C281);
-    lv_obj_add_event_cb(audio_external_btn, audio_output_event_cb,
-                        LV_EVENT_CLICKED, (void *)AUDIO_OUTPUT_EXTERNAL);
-
-    ui_info_row_inset(body, 366, "I2S pins", "BCLK32 LRCK33 DATA35",
-                      0xF2F5F8, inset);
-    ui_info_row_inset(body, 420, "Amp shutdown", "GPIO34 high enable",
-                      0xF2F5F8, inset);
-    ui_info_row_inset(body, 474, "ALSA card", "K230_I2S_INNO", 0x25C281,
-                      inset);
-    ui_info_row_inset(body, 528, "Mixer", AUDIO_EXTERNAL_I2S_CONTROL,
-                      0x9AA4AF, inset);
-
+    ui_create_header(scr, "Audio"); lv_obj_t *page = v4_body(scr), *body, *hardware;
+    v4_pair(page, 50, 380, &body, &hardware);
+    int w = lv_obj_get_width(body)-42, bw = (w-16)/2;
+    v4_text(body, "Output and volume", 0, &lv_font_montserrat_24, 0xF2F5F8);
+    audio_settings_add_volume(body, 64, 0, w);
+    audio_headphones_btn = ui_command_button(body, 0, 240, bw, "Headphones", 0x3DA5FF);
+    lv_obj_add_event_cb(audio_headphones_btn, audio_output_event_cb, LV_EVENT_CLICKED, (void *)AUDIO_OUTPUT_HEADPHONES);
+    audio_external_btn = ui_command_button(body, bw+16, 240, bw, "External speaker", 0x25C281);
+    lv_obj_add_event_cb(audio_external_btn, audio_output_event_cb, LV_EVENT_CLICKED, (void *)AUDIO_OUTPUT_EXTERNAL);
+    v4_text(hardware, "Hardware status", 0, &lv_font_montserrat_24, 0xF2F5F8);
+    audio_status_label = v4_text(hardware, "--", 48, &lv_font_montserrat_18, 0x25C281);
+    v4_value(hardware, 130, "I2S pins", "BCLK32 LRCK33 DATA35");
+    v4_value(hardware, 200, "Amp shutdown", "GPIO34 high enable");
+    v4_value(hardware, 270, "ALSA card", "K230_I2S_INNO");
+    v4_value(hardware, 340, "Mixer", AUDIO_EXTERNAL_I2S_CONTROL);
     audio_update_page();
 }
 
@@ -7438,37 +7444,48 @@ void ui_fan_create(lv_obj_t *scr)
 
 static void sensors_update_page(void)
 {
-    sensor_reading_t reading;
-    double cpu_temp = 0.0;
-    char text[128];
-
-    if(sensor_status_label && sensor_read_aht20(&reading) == 0) {
-        lv_label_set_text(sensor_status_label, ui_tr("Ready"));
-        lv_obj_set_style_text_color(sensor_status_label, lv_color_hex(0x25C281),
-                                    0);
-
-        snprintf(text, sizeof(text), "%.1f C", reading.temp_c);
-        lv_label_set_text(sensor_temp_label, text);
-        snprintf(text, sizeof(text), "%.1f%%", reading.humidity_pct);
-        lv_label_set_text(sensor_humidity_label, text);
-        lv_label_set_text(sensor_bus_label, reading.source);
-    } else if(sensor_status_label) {
-        lv_label_set_text(sensor_status_label, ui_tr("AHT20 not detected"));
-        lv_obj_set_style_text_color(sensor_status_label, lv_color_hex(0xF5A524),
-                                    0);
-        lv_label_set_text(sensor_temp_label, "--");
-        lv_label_set_text(sensor_humidity_label, "--");
-        lv_label_set_text(sensor_bus_label, "/dev/i2c-0 0x38");
+    char text[160];
+    int32_t values[3][SENSOR_HISTORY_COUNT], times[SENSOR_HISTORY_COUNT]; unsigned count; uint64_t first = 0, last = 0;
+    sensor_reading_t cached;
+    pthread_mutex_lock(&sensor_history_lock);
+    count = sensor_history_count; cached = sensor_cached;
+    for(unsigned i = 0; i < count; i++) {
+        unsigned n = (sensor_history_start + i) % SENSOR_HISTORY_COUNT;
+        if(i == 0) first = sensor_history[n].time;
+        last = sensor_history[n].time;
+        times[i] = (last-first)/1000000;
+        for(int k = 0; k < 3; k++) values[k][i] = sensor_history[n].value[k];
     }
-
-    if(sensor_cpu_label) {
-        if(sensor_read_cpu_temp(&cpu_temp) == 0) {
-            snprintf(text, sizeof(text), "%.1f C", cpu_temp);
-        } else {
-            snprintf(text, sizeof(text), "--");
+    pthread_mutex_unlock(&sensor_history_lock);
+    lv_obj_t *labels[] = {sensor_temp_label, sensor_humidity_label, sensor_cpu_label};
+    const char *units[] = {"°C", "%", "°C"};
+    for(int k = 0; k < 3; k++) {
+        if(!labels[k] || !sensor_charts[k]) continue;
+        if(count && values[k][count-1] != LV_CHART_POINT_NONE) snprintf(text, sizeof(text), "%.1f %s", values[k][count-1]/10.0, units[k]);
+        else snprintf(text, sizeof(text), "-- %s", units[k]);
+        lv_label_set_text(labels[k], text);
+        lv_chart_set_point_count(sensor_charts[k], count > 1 ? count : 2);
+        int32_t low = INT32_MAX, high = INT32_MIN;
+        for(unsigned i = 0; i < (count > 1 ? count : 2); i++) {
+            int32_t v = i < count ? values[k][i] : LV_CHART_POINT_NONE;
+            lv_chart_set_series_value_by_id2(sensor_charts[k], sensor_series[k], i, i < count ? times[i] : 1, v);
+            if(v != LV_CHART_POINT_NONE) { if(v < low) low = v; if(v > high) high = v; }
         }
-        lv_label_set_text(sensor_cpu_label, text);
+        if(low == INT32_MAX) { low = 0; high = 100; }
+        else { low = (int32_t)floor(low/10.0)*10-10; high = (int32_t)ceil(high/10.0)*10+10; }
+        lv_chart_set_range(sensor_charts[k], LV_CHART_AXIS_PRIMARY_Y, low, high);
+        lv_chart_set_range(sensor_charts[k], LV_CHART_AXIS_PRIMARY_X, 0, last > first ? (last-first)/1000000 : 1);
+        snprintf(text, sizeof(text), "%.1f – %.1f %s", low/10.0, high/10.0, units[k]);
+        lv_label_set_text(sensor_ranges[k], text);
+        unsigned seconds = count ? (last-first)/1000000 : 0;
+        snprintf(text, sizeof(text), "%s %02u:%02u                 %s", ui_tr("Sampled"), seconds/60, seconds%60, ui_tr("Now"));
+        lv_label_set_text(sensor_axes[k], text);
+        const uint32_t colors[] = {0x25C281, 0x3DA5FF, 0xF5A524};
+        lv_chart_set_series_color(sensor_charts[k], sensor_series[k], ui_theme_color(colors[k]));
+        lv_chart_refresh(sensor_charts[k]);
     }
+    if(sensor_status_label) lv_label_set_text(sensor_status_label, ui_tr(cached.ok ? "Ready" : "AHT20 not detected"));
+    if(sensor_bus_label) lv_label_set_text(sensor_bus_label, cached.source[0] ? cached.source : "/dev/i2c-0 / IO46/IO47 · 0x38");
 }
 
 static void sensors_timer_cb(lv_timer_t *timer)
@@ -8425,44 +8442,30 @@ static void xl9555_all_event_cb(lv_event_t *event)
 
 void ui_sensors_create(lv_obj_t *scr)
 {
-    lv_obj_t *body;
-    int inset = 20;
-    int content_w;
-
-    ui_create_header(scr, "Sensors");
-    body = ui_scroll_panel(scr, 24, ui_page_top_y(154), 520,
-                           ui_body_height(154));
-    lv_obj_set_style_bg_color(body, lv_color_hex(0x101418), 0);
-    content_w = hardware_content_width(body, inset);
-
-    ui_label(body, "AHT20", &lv_font_montserrat_24, 0xF2F5F8);
-    lv_obj_align(lv_obj_get_child(body, lv_obj_get_child_count(body) - 1),
-                 LV_ALIGN_TOP_LEFT, inset, 0);
-
-    sensor_status_label = ui_label(body, "--", &lv_font_montserrat_20,
-                                   0x9AA4AF);
-    lv_obj_set_width(sensor_status_label, content_w);
-    lv_label_set_long_mode(sensor_status_label, LV_LABEL_LONG_DOT);
-    lv_obj_align(sensor_status_label, LV_ALIGN_TOP_LEFT, inset, 52);
-
-    ui_info_row_inset(body, 122, "Temperature", "--", 0x25C281, inset);
-    sensor_temp_label = lv_obj_get_child(body, lv_obj_get_child_count(body) - 1);
-    ui_info_row_inset(body, 176, "Humidity", "--", 0x3DA5FF, inset);
-    sensor_humidity_label = lv_obj_get_child(body,
-                                             lv_obj_get_child_count(body) - 1);
-    ui_info_row_inset(body, 230, "I2C", "I2C4 SDA47/SCL46", 0xF2F5F8,
-                      inset);
-    sensor_bus_label = lv_obj_get_child(body, lv_obj_get_child_count(body) - 1);
-    ui_info_row_inset(body, 284, "CPU temp", "--", 0xF5A524, inset);
-    sensor_cpu_label = lv_obj_get_child(body, lv_obj_get_child_count(body) - 1);
-
-    ui_info_row_inset(body, 360, "Expected addr", "0x38", 0xF2F5F8,
-                      inset);
-    ui_info_row_inset(body, 414, "Current scan", "fixed /dev/i2c-0 only",
-                      0x9AA4AF, inset);
-
-    hardware_page_timer = lv_timer_create(sensors_timer_cb, 1200, NULL);
-    sensors_update_page();
+    ui_create_header(scr, "Sensors"); lv_obj_t *body = v4_body(scr);
+    const char *names[] = {"Temperature", "Humidity", "CPU temp"};
+    const uint32_t colors[] = {0x25C281, 0x3DA5FF, 0xF5A524};
+    lv_obj_t **values[] = {&sensor_temp_label, &sensor_humidity_label, &sensor_cpu_label};
+    int landscape = ui_is_landscape(), w = landscape ? (v4_width()-32)/3 : v4_width();
+    for(int k = 0; k < 3; k++) {
+        lv_obj_t *card = v4_card(body, 24 + (landscape ? k*(w+16) : 0), 8 + (landscape ? 0 : k*302), w, 286, names[k]);
+        *values[k] = v4_text(card, "--", 38, &lv_font_montserrat_32, colors[k]);
+        sensor_ranges[k] = v4_text(card, "", 84, &lv_font_montserrat_14, 0x9AA4AF);
+        sensor_charts[k] = lv_chart_create(card);
+        lv_obj_set_pos(sensor_charts[k], 0, 114); lv_obj_set_size(sensor_charts[k], w-42, 100);
+        lv_chart_set_type(sensor_charts[k], LV_CHART_TYPE_SCATTER);
+        lv_obj_set_style_bg_color(sensor_charts[k], lv_color_hex(0x101418), 0);
+        lv_obj_set_style_line_color(sensor_charts[k], lv_color_hex(0x25303A), LV_PART_MAIN);
+        lv_obj_set_style_line_width(sensor_charts[k], 3, LV_PART_ITEMS);
+        lv_obj_set_style_size(sensor_charts[k], 0, 0, LV_PART_INDICATOR);
+        sensor_series[k] = lv_chart_add_series(sensor_charts[k], ui_theme_color(colors[k]), LV_CHART_AXIS_PRIMARY_Y);
+        sensor_axes[k] = v4_text(card, "", 230, &lv_font_montserrat_12, 0x9AA4AF);
+    }
+    lv_obj_t *info = v4_card(body, 24, landscape ? 310 : 914, v4_width(), 178, "Sensor interfaces");
+    sensor_status_label = v4_text(info, "--", 44, &lv_font_montserrat_18, 0x25C281);
+    sensor_bus_label = v4_text(info, "--", 80, &lv_font_montserrat_16, 0x9AA4AF);
+    v4_text(info, "Recent 30 minutes", 116, &lv_font_montserrat_16, 0x9AA4AF);
+    hardware_page_timer = lv_timer_create(sensors_timer_cb, 1200, NULL); sensors_update_page();
 }
 
 void ui_bq25896_create(lv_obj_t *scr)
@@ -8643,49 +8646,26 @@ void ui_battery_monitor_create(lv_obj_t *scr)
     int shutdown_btn_y = landscape ? 422 : 446;
     const int metrics_step = 54;
 
-    if(details_w < 320) {
-        details_w = body_w - details_x;
-    }
-    if(details_w < 260) {
-        details_w = 260;
-    }
-
     ui_create_header(scr, "Battery");
-    body = ui_scroll_panel(scr, 24, ui_page_top_y(154),
-                           landscape ? body_w : 520,
-                           ui_body_height(154));
-    lv_obj_set_style_bg_color(body, lv_color_hex(0x101418), 0);
-    lv_obj_set_style_pad_bottom(body, 96, 0);
-    if(landscape) {
-        lv_obj_clear_flag(body, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_OFF);
-    } else {
-        lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_scroll_dir(body, LV_DIR_VER);
-    }
-
-    if(landscape) {
-        summary = ui_panel(body, 0, 0, left_w, body_h);
-        metrics_a = ui_scroll_panel(body, details_x, 0, details_w, body_h);
-    } else {
-        summary = body;
-        metrics_a = body;
-    }
-
-    ui_label(summary, "BQ27220", &lv_font_montserrat_24, 0xF2F5F8);
+    body = v4_body(scr);
+    v4_pair(body, 50, 540, &summary, &metrics_a);
+    left_w = lv_obj_get_width(summary); cap_w = left_w - 42;
+    soc_y = 112; soc_text_y = 172; soc_bar_y = 208;
+    capacity_y = 268; capacity_btn_y = 308; shutdown_y = 388; shutdown_btn_y = 428;
+    ui_label(summary, "Remaining battery", &lv_font_montserrat_24, 0xF2F5F8);
     lv_obj_align(lv_obj_get_child(summary, lv_obj_get_child_count(summary) - 1),
                  LV_ALIGN_TOP_LEFT, 0, 0);
 
     battery_base_label = ui_label(summary, "--", &lv_font_montserrat_16,
                                   0x9AA4AF);
-    lv_obj_set_width(battery_base_label, landscape ? left_w - 32 : ui_inner_width());
+    lv_obj_set_width(battery_base_label, left_w - 42);
     lv_label_set_long_mode(battery_base_label, LV_LABEL_LONG_DOT);
     lv_obj_align(battery_base_label, LV_ALIGN_TOP_LEFT, 0, 48);
 
     battery_status_label = ui_label(summary, "--", &lv_font_montserrat_20,
                                     0x9AA4AF);
     lv_obj_set_width(battery_status_label,
-                     landscape ? left_w - 32 : ui_inner_width());
+                     left_w - 42);
     lv_label_set_long_mode(battery_status_label, LV_LABEL_LONG_DOT);
     lv_obj_align(battery_status_label, LV_ALIGN_TOP_LEFT, 0, 86);
 
@@ -8698,9 +8678,8 @@ void ui_battery_monitor_create(lv_obj_t *scr)
     battery_soc_bar = lv_bar_create(summary);
     lv_obj_set_pos(battery_soc_bar, 0, soc_bar_y);
     lv_obj_set_size(battery_soc_bar,
-                    landscape ? left_w - 32 :
-                    ui_fit_width(lv_obj_get_parent(battery_soc_bar), 0, 488),
-                    26);
+                    left_w - 42,
+                    36);
     lv_bar_set_range(battery_soc_bar, 0, 100);
     lv_bar_set_value(battery_soc_bar, 0, LV_ANIM_OFF);
     lv_obj_set_style_bg_color(battery_soc_bar, lv_color_hex(0x2A3037),
@@ -8710,8 +8689,7 @@ void ui_battery_monitor_create(lv_obj_t *scr)
     lv_obj_set_style_radius(battery_soc_bar, 8, LV_PART_MAIN);
     lv_obj_set_style_radius(battery_soc_bar, 8, LV_PART_INDICATOR);
 
-    cap_w = landscape ? left_w - 32 :
-            ui_fit_width(lv_obj_get_parent(battery_soc_bar), 0, 488);
+    cap_w = left_w - 42;
     battery_capacity_label = ui_label(summary, "--", &lv_font_montserrat_20,
                                       0xA3E635);
     lv_obj_set_width(battery_capacity_label, cap_w);
@@ -8734,7 +8712,8 @@ void ui_battery_monitor_create(lv_obj_t *scr)
     lv_obj_add_event_cb(btn, battery_shutdown_event_cb, LV_EVENT_CLICKED,
                         NULL);
 
-    metrics_y = landscape ? 16 : 536;
+    v4_text(metrics_a, "Battery readings", 0, &lv_font_montserrat_22, 0xF2F5F8);
+    metrics_y = 54;
 
     battery_info_row(metrics_a, metrics_y, "Voltage", "--", 0xA3E635);
     battery_voltage_label = lv_obj_get_child(metrics_a,
@@ -9629,6 +9608,8 @@ void ui_hardware_cleanup(void)
     fan_duty_slider = NULL;
     fan_on_slider = NULL;
     fan_off_slider = NULL;
+    memset(sensor_charts, 0, sizeof(sensor_charts));
+    memset(sensor_series, 0, sizeof(sensor_series));
     sensor_status_label = NULL;
     sensor_temp_label = NULL;
     sensor_humidity_label = NULL;

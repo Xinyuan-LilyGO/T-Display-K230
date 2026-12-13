@@ -9,6 +9,7 @@
 #undef ui_path_exists
 #include "ui_retro_theme.h"
 #include "ui_christmas.h"
+#include "ui_layout_v4.h"
 /* Production shade/model/theme/fonts; only the device managers and the
  * surrounding main.c status bar are fixture adapters. No device is contacted. */
 static int test_w=1232,test_h=568,test_rotation=270,backlight=128;
@@ -27,6 +28,8 @@ int app_get_backlight_state(int *v,int *m){*v=backlight;*m=255;return 0;}
 void app_set_backlight_value(int p){backlight=(p*255+99)/100;}
 void app_nav_to_page(page_id_t p){navigated=p;}
 void app_request_fast_refresh(void){}
+int app_edge_back_enabled(void){return 1;}
+void app_nav_back(void){}
 void ui_haptic_play_touch(void){}
 #ifndef UI_PICKER_PREFS_REAL
 int ui_prefs_get(const char *k,char *out,size_t n,const char *fallback){(void)k;snprintf(out,n,"%s",fallback);return 0;}
@@ -231,5 +234,25 @@ int main(void)
             notification_flow(prefix);controls_flow(prefix);printf("PASS %s: notifications/click/scroll/clear/empty; tap/drag/min/mid/max/mute/picker\n",prefix);
         }
     }
+    for(int orientation=0;orientation<2;orientation++) {
+        test_w=orientation?568:1232; test_h=orientation?1232:568;
+        lv_display_set_resolution(display,test_w,test_h);
+        for(int theme=0;theme<UI_THEME_COUNT;theme++) {
+            ui_theme_apply(theme);
+            lv_obj_t *body=v4_body(lv_screen_active()), *left, *right;
+            v4_pair(body,40,300,&left,&right); lv_obj_update_layout(body);
+            assert(lv_obj_get_width(left)>0 && lv_obj_get_width(right)>0);
+            assert(lv_obj_get_x(left)>=0 && lv_obj_get_x(right)>=0);
+            assert(lv_obj_get_x(right)+lv_obj_get_width(right)<=test_w);
+            if(orientation) assert(lv_obj_get_y(right)>=lv_obj_get_y(left)+lv_obj_get_height(left)+16);
+            else {
+                assert(lv_obj_get_y(left)==lv_obj_get_y(right));
+                assert(lv_obj_get_x(right)>=lv_obj_get_x(left)+lv_obj_get_width(left)+16);
+                assert(lv_obj_get_height(right)<=ui_body_height(144));
+            }
+            lv_obj_delete(body);
+        }
+    }
+    puts("PASS v4 settings cards: all 12 themes, landscape and portrait bounds/columns/scroll");
     ui_status_shade_shutdown();settle();lv_indev_delete(indev);puts("PASS all 24 shade configurations; production notification model and asynchronous manager boundary");return 0;
 }

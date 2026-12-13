@@ -1,3 +1,4 @@
+#include "ui_layout_v4.h"
 #include "ui_weather.h"
 
 #include "ui_i18n.h"
@@ -37,6 +38,7 @@ static lv_obj_t *weather_page_city;
 static lv_obj_t *weather_page_status;
 static lv_obj_t *weather_page_icon;
 static lv_obj_t *weather_page_temperature;
+static lv_obj_t *weather_page_description;
 
 typedef struct {
     const char *image;
@@ -83,6 +85,7 @@ static void weather_set_image(lv_obj_t *image, const char *condition)
     const char *current = lv_image_get_src(image);
 
     int size = lv_obj_get_style_width(image, LV_PART_MAIN);
+    if(size > 112) size = 384;
     snprintf(path, sizeof(path), WEATHER_IMAGE_DIR "weather-icons/%d/%s.png",
              size, condition);
     if(!current || strcmp(current, path) != 0) {
@@ -193,6 +196,7 @@ static void weather_render(void)
     }
     if(weather_page_temperature && lv_obj_is_valid(weather_page_temperature))
         lv_label_set_text(weather_page_temperature, temperature[0] ? temperature : "--");
+    if(weather_page_description) lv_label_set_text(weather_page_description, ui_tr(weather_condition(icon).description));
     if(weather_page_status && lv_obj_is_valid(weather_page_status)) {
         lv_label_set_text(weather_page_status,
                           busy ? ui_tr("Refreshing...") : ui_tr(status));
@@ -329,7 +333,7 @@ lv_obj_t *ui_weather_icon_create(lv_obj_t *parent, int width)
 {
     lv_obj_t *icon = lv_image_create(parent);
 
-    lv_image_set_inner_align(icon, LV_IMAGE_ALIGN_CENTER);
+    lv_image_set_inner_align(icon, width > 112 ? LV_IMAGE_ALIGN_STRETCH : LV_IMAGE_ALIGN_CENTER);
     lv_obj_set_size(icon, width, width);
     return icon;
 }
@@ -387,33 +391,31 @@ static void weather_refresh_event(lv_event_t *event)
 
 void ui_weather_create(lv_obj_t *scr)
 {
-    lv_obj_t *body;
-    lv_obj_t *button;
-    ui_weather_init();
-    ui_create_header(scr, "Weather Settings");
-    body = ui_page_body(scr, ui_is_landscape() ? 64 : 144);
-    lv_obj_set_style_bg_color(body, lv_color_hex(0x0B1016), 0);
-    weather_page_city = ui_label(body, "", &lv_font_montserrat_22, 0xF2F5F8);
-    lv_obj_set_width(weather_page_city, ui_inner_width());
-    lv_obj_align(weather_page_city, LV_ALIGN_TOP_LEFT, 24, 16);
-    weather_page_icon = ui_weather_icon_create(body, 56);
-    lv_obj_align(weather_page_icon, LV_ALIGN_TOP_LEFT, 24, 68);
-    weather_page_temperature = ui_label(body, "", &lv_font_montserrat_32, 0xF2F5F8);
-    lv_obj_align(weather_page_temperature, LV_ALIGN_TOP_LEFT, 100, 78);
-    weather_page_status = ui_label(body, "", &lv_font_montserrat_16, 0x9AA4AF);
-    lv_obj_set_width(weather_page_status, ui_inner_width());
-    lv_label_set_long_mode(weather_page_status, LV_LABEL_LONG_WRAP);
-    lv_obj_align(weather_page_status, LV_ALIGN_TOP_LEFT, 24, 145);
-    button = ui_command_button(body, 24, 205, 236, ui_tr("Choose city"), 0x25C281);
+    lv_obj_t *body, *weather, *controls, *button;
+    ui_weather_init(); ui_create_header(scr, "Weather Settings"); body = v4_body(scr);
+    v4_pair(body, 50, 540, &weather, &controls);
+    int w = lv_obj_get_width(weather) - 42, portrait = !ui_is_landscape();
+    weather_page_city = v4_text(weather, "", 0, &lv_font_montserrat_32, 0xF2F5F8);
+    lv_obj_set_style_text_align(weather_page_city, portrait ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
+    int size = portrait ? 280 : 184;
+    weather_page_icon = ui_weather_icon_create(weather, size);
+    lv_obj_set_pos(weather_page_icon, portrait ? (w-size)/2 : 0, 70);
+    weather_page_temperature = v4_text(weather, "", portrait ? 364 : 112, portrait ? &lv_font_montserrat_32 : &lv_font_montserrat_48, 0x25C281);
+    if(!portrait) { lv_obj_set_pos(weather_page_temperature, 208, 112); lv_obj_set_width(weather_page_temperature, w-208); }
+    else lv_obj_set_style_text_align(weather_page_temperature, LV_TEXT_ALIGN_CENTER, 0);
+    weather_page_description = v4_text(weather, "", portrait ? 420 : 280, &lv_font_montserrat_22, 0x3DA5FF);
+    if(portrait) lv_obj_set_style_text_align(weather_page_description, LV_TEXT_ALIGN_CENTER, 0);
+    v4_text(controls, "City and refresh", 0, &lv_font_montserrat_24, 0xF2F5F8);
+    int bw = lv_obj_get_width(controls)-42;
+    button = ui_command_button(controls, 0, 66, bw, "Choose city", 0x25C281);
     lv_obj_add_event_cb(button, weather_city_event, LV_EVENT_CLICKED, NULL);
-    button = ui_command_button(body, 272, 205, 236, ui_tr("Refresh"), 0x3DA5FF);
+    button = ui_command_button(controls, 0, 140, bw, "Refresh", 0x3DA5FF);
     lv_obj_add_event_cb(button, weather_refresh_event, LV_EVENT_CLICKED, NULL);
-    weather_watch_object(&weather_page_city);
-    weather_watch_object(&weather_page_icon);
-    weather_watch_object(&weather_page_temperature);
-    weather_watch_object(&weather_page_status);
-    weather_render();
-    ui_weather_request(0);
+    weather_page_status = v4_text(controls, "", 224, &lv_font_montserrat_16, 0x9AA4AF);
+    weather_watch_object(&weather_page_city); weather_watch_object(&weather_page_icon);
+    weather_watch_object(&weather_page_temperature); weather_watch_object(&weather_page_status);
+    weather_watch_object(&weather_page_description);
+    weather_render(); ui_weather_request(0);
 }
 
 const char *ui_weather_city(void)

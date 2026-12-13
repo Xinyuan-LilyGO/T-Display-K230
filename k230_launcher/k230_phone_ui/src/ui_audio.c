@@ -1,3 +1,4 @@
+#include "ui_layout_v4.h"
 #include "ui_theme.h"
 
 #include "ui_audio.h"
@@ -2536,51 +2537,43 @@ void ui_notification_settings_create(lv_obj_t *scr)
     int y = 0;
 
     ui_create_header(scr, "Notifications");
-    body = ui_scroll_panel(scr, x, ui_page_top_y(154), w, ui_body_height(154));
-    lv_obj_set_style_bg_color(body, lv_color_hex(0x101418), 0);
-    lv_obj_set_style_pad_all(body, 16, 0);
-    content_w = ui_safe_content_width(body, 488);
-    list_w = content_w * 85 / 100;
-    if(list_w > content_w) {
-        list_w = content_w;
-    }
-    if(list_w < 260) {
-        list_w = content_w > 260 ? 260 : content_w;
-    }
-    list_x = (content_w - list_w) / 2;
-
+    lv_obj_t *page = v4_body(scr), *current;
+    v4_pair(page, 40, 260, &current, &body);
+    list_x = 0; list_w = lv_obj_get_width(body) - 42;
     notification_scan_sounds();
     memset(notification_row, 0, sizeof(notification_row));
     memset(notification_row_meta, 0, sizeof(notification_row_meta));
 
-    title = ui_label(body, "Notification sound", &lv_font_montserrat_24,
+    title = ui_label(current, "Notification sound", &lv_font_montserrat_24,
                      0xF2F5F8);
     lv_obj_set_pos(title, list_x, y);
-    lv_obj_set_width(title, list_w);
-    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(title, (lv_obj_get_width(current) - 42));
+    lv_label_set_long_mode(title, LV_LABEL_LONG_WRAP);
     y += 44;
 
-    notification_current_label = ui_label(body, "--", &lv_font_montserrat_18,
+    notification_current_label = ui_label(current, "--", &lv_font_montserrat_18,
                                           0xA78BFA);
-    lv_obj_set_width(notification_current_label, list_w);
-    lv_label_set_long_mode(notification_current_label, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(notification_current_label, (lv_obj_get_width(current) - 42));
+    lv_label_set_long_mode(notification_current_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_pos(notification_current_label, list_x, y);
     y += 34;
 
-    notification_status_label = ui_label(body, "--", &lv_font_montserrat_16,
+    notification_status_label = ui_label(current, "--", &lv_font_montserrat_16,
                                          0x9AA4AF);
-    lv_obj_set_width(notification_status_label, list_w);
-    lv_label_set_long_mode(notification_status_label, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(notification_status_label, (lv_obj_get_width(current) - 42));
+    lv_label_set_long_mode(notification_status_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_pos(notification_status_label, list_x, y);
     y += 44;
 
-    hint = ui_label(body, "Sounds in /root/notification",
+    hint = ui_label(current, "Sounds in /root/notification",
                     &lv_font_montserrat_16, 0x9AA4AF);
-    lv_obj_set_width(hint, list_w);
-    lv_label_set_long_mode(hint, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(hint, (lv_obj_get_width(current) - 42));
+    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
     lv_obj_set_pos(hint, list_x, y);
     y += 42;
 
+    v4_text(body, "Sound list", 0, &lv_font_montserrat_22, 0xF2F5F8);
+    y = 52;
     notification_row[0] = audio_create_row_ex(body, y, "OFF", "Off",
                                               "Disable sound", 0x9AA4AF,
                                               notification_select_cb,

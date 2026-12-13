@@ -1,3 +1,4 @@
+#include "ui_layout_v4.h"
 #include "ui_theme.h"
 
 #include "ui_ble.h"
@@ -105,6 +106,7 @@ static lv_obj_t *ble_summary_panel;
 static lv_obj_t *ble_state_label;
 static lv_obj_t *ble_status_label;
 static lv_obj_t *ble_scan_switch;
+static lv_obj_t *ble_rescan_btn;
 static lv_obj_t *ble_mode_mesh_btn;
 static lv_obj_t *ble_mode_custom_btn;
 static lv_obj_t *ble_list_title_label;
@@ -2400,6 +2402,10 @@ static void ble_refresh_ui(void)
         lv_obj_set_style_bg_color(ble_mode_custom_btn, lv_color_hex(bg), 0);
         lv_obj_set_style_border_color(ble_mode_custom_btn, lv_color_hex(border), 0);
     }
+    if(ble_rescan_btn) {
+        if(!scan_enabled || mode == BLE_MODE_MESH_EXCLUSIVE || scanning || gatt_busy) lv_obj_add_state(ble_rescan_btn, LV_STATE_DISABLED);
+        else lv_obj_remove_state(ble_rescan_btn, LV_STATE_DISABLED);
+    }
     if(ble_list_title_label) {
         char text[64];
         snprintf(text, sizeof(text), "%s  %d", ui_tr("Available BLE devices"),
@@ -2573,6 +2579,7 @@ void ui_ble_cleanup(void)
     ble_summary_panel = NULL;
     ble_state_label = NULL;
     ble_status_label = NULL;
+    ble_rescan_btn = NULL;
     ble_scan_switch = NULL;
     ble_mode_mesh_btn = NULL;
     ble_mode_custom_btn = NULL;
@@ -2591,6 +2598,12 @@ void ui_ble_cleanup(void)
         ble_device_name[i] = NULL;
         ble_device_meta[i] = NULL;
     }
+}
+
+static void ble_rescan_event_cb(lv_event_t *event)
+{
+    (void)event;
+    if(ble_custom_mode_enabled()) ble_start_worker(ble_scan_thread_cb, NULL);
 }
 
 void ui_ble_create(lv_obj_t *scr)
@@ -2626,17 +2639,10 @@ void ui_ble_create(lv_obj_t *scr)
 
     ui_create_header(scr, "Bluetooth");
 
-    body = ui_page_body(scr, 144);
-    lv_obj_set_style_bg_color(body, lv_color_hex(0x101418), 0);
-    lv_obj_set_style_radius(body, 0, 0);
-    lv_obj_set_style_border_width(body, 0, 0);
-    lv_obj_set_style_pad_all(body, 0, 0);
-
-    summary = ui_panel(body, panel_x, 20, panel_w, summary_h);
+    body = v4_body(scr);
+    v4_pair(body, 40, 300, &summary, &list);
     ble_summary_panel = summary;
-    lv_obj_set_style_bg_color(summary, lv_color_hex(0x151B22), 0);
-    summary_inner_w = ui_safe_content_width(summary, panel_w - 32);
-
+    summary_inner_w = lv_obj_get_width(summary) - 42;
     ui_label(summary, "BLE devices", &lv_font_montserrat_24, 0xF2F5F8);
     lv_obj_align(lv_obj_get_child(summary, lv_obj_get_child_count(summary) - 1),
                  LV_ALIGN_TOP_LEFT, 0, 0);
@@ -2667,33 +2673,25 @@ void ui_ble_create(lv_obj_t *scr)
                                                    BLE_MODE_MESH_EXCLUSIVE);
         ble_mode_custom_btn = ble_mode_button_create(summary, mode_w + mode_gap,
                                                      116, mode_w,
-                                                     "Scan BLE",
+                                                     "BLE devices",
                                                      BLE_MODE_CUSTOM);
     }
 
-    list = ui_panel(body, panel_x, list_y, panel_w, list_h);
     ble_device_list = list;
-    lv_obj_set_style_bg_color(list, lv_color_hex(0x101418), 0);
-    lv_obj_set_style_border_width(list, 0, 0);
-    lv_obj_set_style_pad_all(list, 0, 0);
-    lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(list, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
-
-    ble_list_title_label = ui_label(list, "Available BLE devices",
-                                    &lv_font_montserrat_22, 0xF2F5F8);
-    lv_obj_align(ble_list_title_label, LV_ALIGN_TOP_LEFT, 16, 0);
-
+    panel_w = lv_obj_get_width(list);
+    ble_list_title_label = v4_text(list, "Available BLE devices", 0, &lv_font_montserrat_20, 0xF2F5F8);
+    lv_obj_set_width(ble_list_title_label, panel_w - 200);
+    ble_rescan_btn = ui_command_button(list, panel_w - 180, 0, 138, "Scan BLE", 0x25C281);
+    lv_obj_set_height(ble_rescan_btn, 44);
+    lv_obj_add_event_cb(ble_rescan_btn, ble_rescan_event_cb, LV_EVENT_CLICKED, NULL);
     for(i = 0; i < BLE_MAX_DEVICES; i++) {
         int row_w;
         int text_w;
 
         ble_device_btn[i] = lv_obj_create(list);
-        lv_obj_set_pos(ble_device_btn[i], row_x, 48 + i * 82);
-        row_w = panel_w - row_x;
-        if(row_w < 488) {
-            row_w = 488;
-        }
+        lv_obj_set_pos(ble_device_btn[i], row_x, 64 + i * 82);
+        row_w = panel_w - 42;
+
         lv_obj_set_size(ble_device_btn[i], row_w, 70);
         lv_obj_set_style_bg_color(ble_device_btn[i], lv_color_hex(0x171D24), 0);
         lv_obj_set_style_bg_opa(ble_device_btn[i], LV_OPA_COVER, 0);
@@ -2725,8 +2723,8 @@ void ui_ble_create(lv_obj_t *scr)
         ui_make_click_forwarder(ble_device_rssi_label[i]);
 
         text_w = row_w - 222 - row_inner_shift - row_right_shift;
-        if(text_w < 248) {
-            text_w = 248;
+        if(text_w < 120) {
+            text_w = 120;
         }
 
         ble_device_name[i] = ui_label(ble_device_btn[i], "Unknown device",
@@ -2747,7 +2745,7 @@ void ui_ble_create(lv_obj_t *scr)
         lv_obj_add_flag(ble_device_btn[i], LV_OBJ_FLAG_HIDDEN);
     }
 
-    gatt_panel = ui_panel(body, panel_x, list_y, panel_w, list_h);
+    gatt_panel = v4_card(body, lv_obj_get_x(list), lv_obj_get_y(list), panel_w, lv_obj_get_height(list), NULL);
     ble_detail_panel = gatt_panel;
     lv_obj_set_style_bg_color(gatt_panel, lv_color_hex(0x101418), 0);
     lv_obj_add_flag(gatt_panel, LV_OBJ_FLAG_SCROLLABLE);
