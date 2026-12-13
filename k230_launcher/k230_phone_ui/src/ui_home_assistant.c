@@ -510,6 +510,10 @@ static void add_card(lv_obj_t *parent, size_t index, int x, int y, int w)
         lv_obj_t *toggle = lv_switch_create(tile);
         lv_obj_set_pos(toggle, w - 80, 8);
         lv_obj_set_size(toggle, 50, 28);
+        /* Default switch padding scales with display DPI, unlike this compact
+         * card's pixel geometry. Keep the thumb visible on the physical panel. */
+        lv_obj_set_style_pad_all(toggle, -3, LV_PART_KNOB);
+        ui_theme_set_bg_fixed(toggle, lv_color_white(), LV_PART_KNOB);
         lv_obj_set_style_bg_color(toggle, lv_color_hex(UI_THEME_HA_EDGE), LV_PART_MAIN);
         lv_obj_set_style_bg_color(toggle, lv_color_hex(UI_THEME_HA_ACCENT), LV_PART_INDICATOR | LV_STATE_CHECKED);
         lv_obj_set_ext_click_area(toggle, 9);
@@ -547,6 +551,7 @@ static void add_card(lv_obj_t *parent, size_t index, int x, int y, int w)
         lv_obj_t *slider = lv_slider_create(tile);
         lv_obj_set_pos(slider, 8, 99);
         lv_obj_set_size(slider, w - 46, 8);
+        lv_obj_set_style_pad_all(slider, 6, LV_PART_KNOB);
         lv_obj_set_style_bg_color(slider, lv_color_hex(UI_THEME_HA_EDGE), LV_PART_MAIN);
         lv_obj_set_style_bg_color(slider, lv_color_hex(UI_THEME_HA_ACCENT), LV_PART_INDICATOR);
         lv_obj_set_style_bg_color(slider, lv_color_hex(UI_THEME_HA_ACCENT), LV_PART_KNOB);
