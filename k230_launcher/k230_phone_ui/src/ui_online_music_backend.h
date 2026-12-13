@@ -9,7 +9,7 @@ typedef enum { OM_ORDER, OM_REPEAT_ALL, OM_REPEAT_ONE } om_repeat_mode;
 typedef enum { OM_LIBRARY, OM_SEARCH, OM_ALBUM, OM_ARTIST, OM_TEST, OM_SAVE, OM_COVER } om_action;
 typedef struct {
     unsigned revision, cover_revision, content_revision;
-    int busy, configured, offset, queue_count, index, elapsed, duration, retry_count;
+    int busy, cover_busy, configured, offset, queue_count, index, elapsed, duration, retry_count;
     om_play_state state;
     om_repeat_mode mode;
     ms_error error;

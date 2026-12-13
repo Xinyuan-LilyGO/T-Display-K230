@@ -115,6 +115,14 @@ static int decode_cover(const ms_config *c,const char *id,unsigned gen) {
 }
 size_t om_cover_write(char *p,size_t s,size_t n,void *data) {FILE *f=data;if(s&&n>4*1024*1024/s)return 0;size_t k=s*n;long pos=ftell(f);if(pos<0||(size_t)pos+k>4*1024*1024)return 0;return fwrite(p,1,k,f);}
 static void perform(request *r) {
+    if(r->action==OM_COVER){
+        int ok=decode_cover(&r->config,r->value,r->generation);
+        /* Every failure, including HTTP/empty body/tempfile errors, completes
+         * the request so list thumbnails retain their placeholder and advance. */
+        pthread_mutex_lock(&lock);
+        if(r->generation==generation){cover_valid=ok;view.cover_busy=0;view.cover_revision++;view.revision++;}
+        pthread_mutex_unlock(&lock);return;
+    }
     ms_result *result=calloc(1,sizeof(*result));if(!result)return;
     char value[MS_TEXT*3],params[MS_TEXT*3+160];const char *method="ping";
     ms_error e=MS_OK;
@@ -125,7 +133,6 @@ static void perform(request *r) {
     case OM_SEARCH:method="search3";snprintf(params,sizeof(params),"query=%s&songCount=60&albumCount=60&artistCount=60&songOffset=%d&albumOffset=%d&artistOffset=%d",value,r->offset,r->offset,r->offset);break;
     case OM_ALBUM:method="getAlbum";snprintf(params,sizeof(params),"id=%s",value);break;
     case OM_ARTIST:method="getArtist";snprintf(params,sizeof(params),"id=%s",value);break;
-    case OM_COVER:decode_cover(&r->config,r->value,r->generation);free(result);return;
     default:break;
     }
     if(e==MS_OK)e=ms_request(&r->config,method,params,result,cancelled,&r->generation);
@@ -219,6 +226,7 @@ int om_submit(om_action a,const char *v,int offset,const ms_config *c){
     om_init();if(!initialized)return 0;
     pthread_mutex_lock(&lock);generation++;ms_erase(&pending,sizeof(pending));pending.action=a;pending.offset=offset<0?0:offset;pending.generation=generation;pending.config=c?*c:config;
     snprintf(pending.value,sizeof(pending.value),"%s",v?v:"");queued=1;
+    view.cover_busy=a==OM_COVER;
     if(a==OM_COVER){cover_valid=0;view.cover_revision++;}
     if(a!=OM_COVER){view.busy=1;view.action=a;view.error=MS_OK;view.revision++;}
     pthread_mutex_unlock(&lock);return 1;

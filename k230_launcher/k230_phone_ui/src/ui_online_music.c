@@ -16,6 +16,9 @@ enum {LIBRARY,SERVER,SEARCH,ALBUM,PLAYER,ARTIST};
 static lv_obj_t *root,*body,*mini_title,*mini_play,*play_label,*time_label,*state_label,*seek_slider,*cover_image,*cover_placeholder;
 static lv_timer_t *timer;
 static int created,page,dragging,offset,search_offset,rendered_busy,last_theme=-1;
+#if K230_PAGE_SMOKE_TEST
+static int test_cover_fault;
+#endif
 static om_action rendered_action;
 static om_view state;
 static ms_config draft;
@@ -28,6 +31,44 @@ static lv_obj_t *volume_label;
 static lv_obj_t *mode_button, *transport_prev, *transport_next, *tools[3];
 static const char *mode_names[]={"顺序播放","列表循环","单曲循环"};
 static lv_image_dsc_t cover_dsc;
+#define THUMB_SIZE 160
+/* Each decoded tile owns its pixels until the LVGL tree is deleted. Only
+ * visible album tiles start requests; the existing worker serializes curl/ffmpeg. */
+typedef struct {lv_obj_t *image,*placeholder;lv_image_dsc_t dsc;uint16_t *pixels;int attempted;} album_thumb;
+static album_thumb thumbnails[MS_MAX_ITEMS];
+static int thumbnail_count,thumbnail_pending=-1;
+static unsigned thumbnail_revision;
+static void clear_thumbnails(void){
+    for(int i=0;i<thumbnail_count;i++)free(thumbnails[i].pixels);
+    memset(thumbnails,0,sizeof(thumbnails));thumbnail_count=0;thumbnail_pending=-1;
+}
+static void thumbnail_tick(void){
+    if(page!=LIBRARY&&page!=ARTIST)return;
+    if(thumbnail_pending>=0&&!state.cover_busy&&state.cover_revision!=thumbnail_revision){
+        album_thumb *t=&thumbnails[thumbnail_pending];
+        if(om_copy_cover(cover_pixels,state.cover_revision)){
+            t->pixels=malloc(THUMB_SIZE*THUMB_SIZE*2);
+            if(t->pixels){
+                for(int y=0;y<THUMB_SIZE;y++)for(int x=0;x<THUMB_SIZE;x++)
+                    memcpy(&t->pixels[y*THUMB_SIZE+x],cover_pixels+((y*OM_COVER_SIZE/THUMB_SIZE)*OM_COVER_SIZE+x*OM_COVER_SIZE/THUMB_SIZE)*2,2);
+                t->dsc.header.magic=LV_IMAGE_HEADER_MAGIC;t->dsc.header.cf=LV_COLOR_FORMAT_RGB565;
+                t->dsc.header.w=THUMB_SIZE;t->dsc.header.h=THUMB_SIZE;t->dsc.header.stride=THUMB_SIZE*2;
+                t->dsc.data_size=THUMB_SIZE*THUMB_SIZE*2;t->dsc.data=(const uint8_t *)t->pixels;
+                lv_image_set_src(t->image,&t->dsc);lv_obj_remove_flag(t->image,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(t->placeholder,LV_OBJ_FLAG_HIDDEN);
+            }
+        }
+        thumbnail_pending=-1;
+    }
+    if(state.busy||state.cover_busy||thumbnail_pending>=0)return;
+    lv_obj_update_layout(body);
+    for(int i=0;i<thumbnail_count;i++){
+        album_thumb *t=&thumbnails[i];const ms_item *it=&state.result.items[i];
+        if(t->attempted||!it->cover[0]||!lv_obj_is_visible(lv_obj_get_parent(t->image)))continue;
+        if(om_submit(OM_COVER,it->cover,0,NULL)){t->attempted=1;thumbnail_pending=i;thumbnail_revision=state.cover_revision;}
+        break;
+    }
+}
+
 static void render(void);
 static const uint32_t BG=0x101418, PANEL=0x1B222C, EDGE=0x303B48, INK=0xF2F5F8, MUTED=0x9AA4AF, ACCENT=0x25C281;
 static lv_obj_t *text(lv_obj_t *p,const char *s,int x,int y,int w,int size,uint32_t color){
@@ -178,7 +219,7 @@ static void update(void){
         if(cover_id[0]&&om_copy_cover(cover_pixels,cover_revision)){memset(&cover_dsc,0,sizeof(cover_dsc));cover_dsc.header.magic=LV_IMAGE_HEADER_MAGIC;cover_dsc.header.cf=LV_COLOR_FORMAT_RGB565;cover_dsc.header.w=OM_COVER_SIZE;cover_dsc.header.h=OM_COVER_SIZE;cover_dsc.header.stride=OM_COVER_SIZE*2;cover_dsc.data_size=sizeof(cover_pixels);cover_dsc.data=cover_pixels;lv_image_set_src(cover_image,&cover_dsc);lv_obj_remove_flag(cover_image,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(cover_placeholder,LV_OBJ_FLAG_HIDDEN);}
         else {lv_obj_add_flag(cover_image,LV_OBJ_FLAG_HIDDEN);lv_obj_remove_flag(cover_placeholder,LV_OBJ_FLAG_HIDDEN);}}
 }
-static void render(void){if(!root)return;lv_obj_clean(root);body=NULL;mini_title=mini_play=play_label=time_label=state_label=seek_slider=cover_image=cover_placeholder=NULL;dragging=0;
+static void render(void){if(!root)return;lv_obj_clean(root);clear_thumbnails();body=NULL;mini_title=mini_play=play_label=time_label=state_label=seek_slider=cover_image=cover_placeholder=NULL;dragging=0;
     int w=ui_screen_width(),h=ui_screen_height()-54,landscape=w>h;int margin=32,content_w=w-64;
     volume_label=mode_button=transport_prev=transport_next=NULL;memset(tools,0,sizeof(tools));
     rendered_content_revision=state.content_revision;
@@ -243,7 +284,11 @@ static void render(void){if(!root)return;lv_obj_clean(root);body=NULL;mini_title
             if(landscape&&tile_h>h-top-mini_h-24)tile_h=h-top-mini_h-24;
             if(!landscape&&rows>0&&rows<=2){int fill=(h-top-mini_h-48)/rows-20;if(fill>tile_h)tile_h=fill;}
             for(int i=0;i<r->count;i++){int x=(i%cols)*(card+gap),ay=y+(i/cols)*(tile_h+20);lv_obj_t *tile=panel(body,x,ay,card,tile_h);lv_obj_add_flag(tile,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(tile,row,LV_EVENT_CLICKED,(void *)(intptr_t)i);
-                text(tile,LV_SYMBOL_AUDIO,20,24,card-40,30,ACCENT);text(tile,r->items[i].title,14,tile_h-104,card-28,24,INK);text(tile,r->items[i].artist,14,tile_h-58,card-28,18,MUTED);}
+                int size=card-28;if(size>tile_h-124)size=tile_h-124;
+                lv_obj_t *frame=panel(tile,(card-size)/2,10,size,size);lv_obj_clear_flag(frame,LV_OBJ_FLAG_CLICKABLE);
+                album_thumb *t=&thumbnails[i];t->placeholder=text(frame,LV_SYMBOL_AUDIO,0,(size-30)/2,size,30,ACCENT);lv_obj_set_style_text_align(t->placeholder,LV_TEXT_ALIGN_CENTER,0);
+                t->image=lv_image_create(frame);lv_obj_center(t->image);lv_obj_add_flag(t->image,LV_OBJ_FLAG_HIDDEN);lv_obj_clear_flag(t->image,LV_OBJ_FLAG_CLICKABLE);lv_image_set_scale(t->image,size*256/THUMB_SIZE);
+                thumbnail_count=i+1;text(tile,r->items[i].title,14,tile_h-104,card-28,24,INK);text(tile,r->items[i].artist,14,tile_h-58,card-28,18,MUTED);}
             y+=rows*(tile_h+20);
         }else {int x=page==ALBUM&&landscape?310:0,rw=content_w-x;
             int row_h=86;if(page==ALBUM&&!landscape&&r->count>0){int fill=(h-top-mini_h-y-32)/r->count-12;if(fill>row_h)row_h=fill;}
@@ -257,11 +302,18 @@ static void render(void){if(!root)return;lv_obj_clean(root);body=NULL;mini_title
     playback_overlay(w,h);update();app_request_fast_refresh();
 }
 static void tick(lv_timer_t *t){(void)t;if(!root)return;ms_item previous=state.current;om_get_view(&state);
+    #if K230_PAGE_SMOKE_TEST
+    if(page==LIBRARY&&state.result.count&&test_cover_fault){
+        if(test_cover_fault==1)state.result.items[0].cover[0]=0;
+        else snprintf(state.result.items[0].cover,MS_ID,"k230-missing-cover-fixture");
+    }
+#endif
     int redraw=state.content_revision!=rendered_content_revision||state.busy!=rendered_busy||state.action!=rendered_action||strcmp(previous.id,state.current.id)||last_theme!=ui_theme_current();
     if(!state.busy&&state.error==MS_OK&&state.action==OM_ALBUM&&page==ALBUM){detail=state.result;if(autoplay_id[0]){for(int i=0;i<detail.count;i++)if(!strcmp(detail.items[i].id,autoplay_id)){autoplay_id[0]=0;play_detail(i);return;}autoplay_id[0]=0;}}
     if(!state.busy&&state.action==OM_SAVE&&state.error==MS_OK&&page==SERVER){ms_erase(&draft,sizeof(draft));page=LIBRARY;om_submit(OM_LIBRARY,NULL,0,NULL);redraw=1;}
     if(strcmp(previous.id,state.current.id)) cover_id[0]=0;
     if(redraw)render();else update();
+    thumbnail_tick();
     const char *id=page==PLAYER?state.current.cover:page==ALBUM?detail.parent.cover:"";
     if(!state.busy&&id[0]&&strcmp(id,cover_id)){snprintf(cover_id,sizeof(cover_id),"%s",id);om_submit(OM_COVER,id,0,NULL);}
 }
@@ -270,7 +322,7 @@ void ui_online_music_create(lv_obj_t *scr){om_init();om_get_view(&state);om_get_
     if(page==LIBRARY&&!state.busy)om_submit(OM_LIBRARY,NULL,offset,NULL);
     render();timer=lv_timer_create(tick,200,NULL);
 }
-void ui_online_music_cleanup(void){ui_input_dialog_close_active();if(timer){lv_timer_delete(timer);timer=NULL;}root=body=NULL;volume_label=NULL;mini_title=mini_play=play_label=time_label=state_label=seek_slider=cover_image=cover_placeholder=NULL;ms_erase(&draft,sizeof(draft));}
+void ui_online_music_cleanup(void){ui_input_dialog_close_active();if(timer){lv_timer_delete(timer);timer=NULL;}clear_thumbnails();root=body=NULL;volume_label=NULL;mini_title=mini_play=play_label=time_label=state_label=seek_slider=cover_image=cover_placeholder=NULL;ms_erase(&draft,sizeof(draft));}
 int ui_online_music_handle_back(void){if(!root||page==LIBRARY)return 0;if(playback_panel){playback_panel=0;render();return 1;}page=LIBRARY;autoplay_id[0]=0;om_submit(OM_LIBRARY,NULL,offset,NULL);render();return 1;}
 
 #if K230_PAGE_SMOKE_TEST
@@ -293,7 +345,9 @@ void ui_online_music_test_tick(void){
                 if(ok){page=SERVER;input_done(private_config.url,(void *)0);input_done(private_config.user,(void *)1);input_done(private_config.password,(void *)2);}
             }ms_erase(&private_config,sizeof(private_config));
         }
-        else if(!strcmp(command,"library"))test_click(LV_SYMBOL_HOME);
+        else if(!strcmp(command,"library")){test_cover_fault=0;test_click(LV_SYMBOL_HOME);}
+        else if(!strcmp(command,"missing")&&page==LIBRARY&&state.result.count){test_cover_fault=1;state.result.items[0].cover[0]=0;render();}
+        else if(!strcmp(command,"invalidcover")&&page==LIBRARY&&state.result.count){test_cover_fault=2;snprintf(state.result.items[0].cover,MS_ID,"k230-missing-cover-fixture");render();}
         else if(!strcmp(command,"server"))test_click(LV_SYMBOL_SETTINGS);
         else if(!strcmp(command,"test"))test_click("测试连接");
         else if(!strcmp(command,"save"))test_click("保存");
@@ -312,6 +366,7 @@ void ui_online_music_test_tick(void){
         else if(!strcmp(command,"close")){playback_panel=0;render();}
         else if(!strcmp(command,"stop"))om_stop();
     }
-    f=fopen("/tmp/k230-music-test-status","w");if(f){fprintf(f,"page=%d busy=%d action=%d error=%d state=%d queue=%d index=%d elapsed=%d duration=%d results=%d cover=%u retry=%d mode=%d\n",page,state.busy,state.action,state.error,state.state,state.queue_count,state.index,state.elapsed,state.duration,state.result.count,state.cover_revision,state.retry_count,state.mode);fclose(f);}
+    int thumb_ready=0;for(int i=0;i<thumbnail_count;i++)thumb_ready+=thumbnails[i].pixels!=NULL;
+    f=fopen("/tmp/k230-music-test-status","w");if(f){fprintf(f,"page=%d busy=%d action=%d error=%d state=%d queue=%d index=%d elapsed=%d duration=%d results=%d cover=%u retry=%d mode=%d thumbs=%d thumb_ready=%d thumb_busy=%d\n",page,state.busy,state.action,state.error,state.state,state.queue_count,state.index,state.elapsed,state.duration,state.result.count,state.cover_revision,state.retry_count,state.mode,thumbnail_count,thumb_ready,state.cover_busy);fclose(f);}
 }
 #endif

@@ -23,6 +23,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             assert query['u'] == ['fixture & user']
             assert query['t'] == [hashlib.md5(('fixture-password' + salt).encode()).hexdigest()]
             assert query['f'] == ['json'] and 'p' not in query
+            if parsed.path.endswith('/getCoverArt.view'):
+                assert query['id'] == ['cover/& +?中'] and query['size'] == ['320']
         except Exception:
             errors.append('authentication validation failed')
         mode = parsed.path.split('/')[1]

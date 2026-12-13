@@ -25,6 +25,11 @@ int main(int argc,char **argv){
         for(int i=0;i<30;i++){om_get_view(&v);if(v.index==0&&v.state==OM_PLAYING){om_stop();return 0;}delay_ms(20);}assert(0);
     }
     mkdir(OM_RUNTIME_DIR,0700);pthread_once(&once,ready);
+    reset_queue(OM_ORDER,0);
+    assert(om_submit(OM_COVER,"cover/& +?",0,NULL)&&view.cover_busy);
+    request cover_request=pending;perform(&cover_request);assert(!view.cover_busy&&!om_copy_cover(pixels,view.cover_revision));
+    assert(om_submit(OM_COVER,"cover",0,NULL)&&view.cover_busy);cover_request=pending;
+    assert(om_submit(OM_LIBRARY,NULL,0,NULL)&&!view.cover_busy);unsigned revision=view.cover_revision;perform(&cover_request);assert(view.cover_revision==revision);
     for(int mode=0;mode<3;mode++){
         reset_queue(mode,1);start_track(0);delay_ms(450);monitor();
         if(mode==OM_ORDER)assert(view.state==OM_ENDED&&view.elapsed==2&&!play_pending&&playing.index==1);
