@@ -230,6 +230,7 @@ static void character_layout_test(lv_display_t *disp)
             snprintf(entity->entity_id, sizeof(entity->entity_id), "sensor.fixture_%02zu", i);
             snprintf(entity->name, sizeof(entity->name), "%s %zu", names[i % 6], i + 1);
             snprintf(entity->state, sizeof(entity->state), "%s", i % 6 == 2 ? "24 °C" : "on");
+            if(i == 8) snprintf(entity->state, sizeof(entity->state), "2026-12-14T07:01:27+00:00");
             entity->available = 1;
             entity->power_known = i % 6 != 2 && i % 6 != 3;
             entity->power_on = i % 2 == 0;
@@ -263,6 +264,12 @@ static void character_layout_test(lv_display_t *disp)
             assert(!lv_obj_has_flag(content, LV_OBJ_FLAG_SCROLLABLE));
             assert(lv_obj_get_scroll_dir(card_grid) == LV_DIR_VER);
             assert(visible_cards == 64 && !strcmp(lv_label_get_text(count_label), "64 / 64 Cards"));
+            lv_obj_t *timestamp = label_named(card_grid, "2026-12-14T07:01:27+00:00");
+            assert(timestamp && lv_label_get_long_mode(timestamp) == LV_LABEL_LONG_DOT);
+            lv_area_t reading_bounds, tile_bounds;
+            lv_obj_get_coords(timestamp, &reading_bounds);
+            lv_obj_get_coords(lv_obj_get_parent(timestamp), &tile_bounds);
+            assert(reading_bounds.y2 < tile_bounds.y2);
             lv_obj_t *first = lv_obj_get_child(card_grid, 0), *second = lv_obj_get_child(card_grid, 1);
             assert(portrait ? lv_obj_get_x(first) == lv_obj_get_x(second) : lv_obj_get_y(first) == lv_obj_get_y(second));
             const lv_image_dsc_t *art = ui_ha_character(themes[t]);

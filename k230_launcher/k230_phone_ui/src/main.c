@@ -14768,6 +14768,8 @@ static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
                     page_name(page));
 #else
     lv_obj_clean(scr);
+    /* HA owns its panel background; other pages retain the stage wallpaper. */
+    lv_obj_set_style_bg_opa(scr, page == PAGE_HOME_ASSISTANT ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
 
     switch(page) {
     case PAGE_HOME:

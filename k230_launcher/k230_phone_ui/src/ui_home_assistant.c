@@ -500,7 +500,10 @@ static void add_card(lv_obj_t *parent, size_t index, int x, int y, int w)
         lv_label_set_text(room, ui_tr(!entity ? "Entity missing" : !entity->available ? "Unavailable" : "Offline - showing saved state"));
     }
     if(entity && !entity->power_known && !(entity->capabilities & (HA_CLIENT_CAP_BRIGHTNESS | HA_CLIENT_CAP_COVER_POSITION | HA_CLIENT_CAP_TEMPERATURE))) {
-        text(tile, entity->state, 0, 64, w - 28, entity->power_known ? 18 : 32, UI_THEME_HA_INK);
+        lv_obj_t *reading = text(tile, entity->state, 0, 64, w - 28,
+                                  strlen(entity->state) > 16 ? 18 : 32, UI_THEME_HA_INK);
+        lv_obj_set_height(reading, 42);
+        lv_label_set_long_mode(reading, LV_LABEL_LONG_DOT);
     }
     if(!entity) return;
     if(entity->capabilities & HA_CLIENT_CAP_POWER) {
