@@ -34,7 +34,7 @@ int ms_encode(const char *s, char *out, size_t cap) {
 static const cJSON *field(const cJSON *o,const char *k) {return cJSON_GetObjectItemCaseSensitive(o,k);}
 static int text(const cJSON *o,const char *k,char *d,size_t cap,int id) {
     const cJSON *v=field(o,k); d[0]=0;
-    if(!v) return 1;
+    if(!v || cJSON_IsNull(v)) return 1;
     if(!cJSON_IsString(v) || !v->valuestring) return 0;
     size_t n=strlen(v->valuestring);
     if(id && n>=cap) return 0;
@@ -51,7 +51,7 @@ static int item(const cJSON *o,ms_kind kind,ms_item *d) {
     memset(d,0,sizeof(*d));d->kind=kind;
     if(!cJSON_IsObject(o) || !text(o,"id",d->id,sizeof(d->id),1) || !d->id[0] ||
        !text(o,kind==MS_SONG?"title":"name",d->title,sizeof(d->title),0) ||
-       !text(o,"artist",d->artist,sizeof(d->artist),0) || !text(o,"album",d->album,sizeof(d->album),0) ||
+       !text(o,"artist",d->artist,sizeof(d->artist),0) || (kind==MS_SONG && !text(o,"album",d->album,sizeof(d->album),0)) ||
        !text(o,"albumId",d->album_id,sizeof(d->album_id),1) || !text(o,"coverArt",d->cover,sizeof(d->cover),1)) return 0;
     if(!d->title[0]) snprintf(d->title,sizeof(d->title),"%s",kind==MS_SONG?"Untitled song":"Untitled");
     d->duration=number(o,"duration");d->track=number(o,"track");d->count=number(o,kind==MS_ARTIST?"albumCount":"songCount");return 1;
