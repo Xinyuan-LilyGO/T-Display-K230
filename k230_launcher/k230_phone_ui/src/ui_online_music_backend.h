@@ -7,7 +7,7 @@
 typedef enum { OM_IDLE, OM_BUFFERING, OM_PLAYING, OM_PAUSED, OM_ENDED, OM_FAILED } om_play_state;
 typedef enum { OM_LIBRARY, OM_SEARCH, OM_ALBUM, OM_ARTIST, OM_TEST, OM_SAVE, OM_COVER } om_action;
 typedef struct {
-    unsigned revision, cover_revision;
+    unsigned revision, cover_revision, content_revision;
     int busy, configured, offset, queue_count, index, elapsed, duration, retry_count;
     om_play_state state;
     ms_error error;

@@ -133,7 +133,7 @@ static void perform(request *r) {
         else {pthread_mutex_lock(&lock);kill_player();play_generation++;play_pending=0;config=r->config;memset(&playing,0,sizeof(playing));memcpy(playing.magic,"OMv1",5);view.configured=1;view.state=OM_IDLE;view.queue_count=0;memset(&view.current,0,sizeof(view.current));pthread_mutex_unlock(&lock);unlink(OM_SESSION);}
     }
     pthread_mutex_lock(&lock);
-    if(r->generation==generation){view.busy=0;view.error=e;view.action=r->action;view.offset=r->offset;if(e==MS_OK&&r->action<=OM_ARTIST)view.result=*result;else if(e!=MS_OK)memset(&view.result,0,sizeof(view.result));view.revision++;}
+    if(r->generation==generation){view.busy=0;view.error=e;view.action=r->action;view.offset=r->offset;view.content_revision++;if(e==MS_OK&&r->action<=OM_ARTIST)view.result=*result;else if(e!=MS_OK)memset(&view.result,0,sizeof(view.result));view.revision++;}
     pthread_mutex_unlock(&lock);free(result);
 }
 static void monitor(void) {

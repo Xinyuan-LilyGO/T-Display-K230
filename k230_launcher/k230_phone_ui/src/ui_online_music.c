@@ -18,7 +18,7 @@ static ms_config draft;
 static ms_result detail;
 static char query[MS_TEXT],cover_id[MS_ID],autoplay_id[MS_ID],selected_id[MS_ID];
 static uint8_t cover_pixels[OM_COVER_BYTES];
-static unsigned cover_revision;
+static unsigned cover_revision, rendered_content_revision;
 static lv_image_dsc_t cover_dsc;
 static void render(void);
 static const uint32_t BG=0x101418, PANEL=0x1B222C, EDGE=0x303B48, INK=0xF2F5F8, MUTED=0x9AA4AF, ACCENT=0x25C281;
@@ -98,6 +98,7 @@ static void update(void){
 }
 static void render(void){if(!root)return;lv_obj_clean(root);body=NULL;mini_title=mini_play=play_label=time_label=state_label=seek_slider=cover_image=cover_placeholder=NULL;dragging=0;
     int w=ui_screen_width(),h=ui_screen_height()-54,landscape=w>h;int margin=32,content_w=w-64;
+    rendered_content_revision=state.content_revision;
     rendered_busy=state.busy;rendered_action=state.action;last_theme=ui_theme_current();
     lv_obj_set_style_bg_color(root,lv_color_hex(BG),0);
     if(page!=PLAYER){text(root,page==SERVER?"服务器设置":page==SEARCH?"搜索音乐":page==ALBUM?"专辑详情":page==ARTIST?"艺人专辑":"音乐库",32,14,w-350,30,INK);
@@ -136,7 +137,7 @@ static void render(void){if(!root)return;lv_obj_clean(root);body=NULL;mini_title
             y=landscape?216:dy+192;
         }
         ms_result *r=page==ALBUM?&detail:&state.result;
-        if(!r->count)text(body,page==SEARCH?"没有搜索结果":"曲库为空。添加音乐后重试。",0,y+40,content_w,24,MUTED);
+        if(!r->count){text(body,page==SEARCH?"没有搜索结果":"曲库为空。添加音乐后重试。",0,y+40,content_w,24,MUTED);y+=112;}
         else if(page==LIBRARY||page==ARTIST){int cols=landscape?4:2,gap=20,card=(content_w-gap*(cols-1))/cols;
             for(int i=0;i<r->count;i++){int x=(i%cols)*(card+gap),ay=y+(i/cols)*(card+112);lv_obj_t *tile=panel(body,x,ay,card,card+92);lv_obj_add_flag(tile,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(tile,row,LV_EVENT_CLICKED,(void *)(intptr_t)i);
                 text(tile,LV_SYMBOL_AUDIO,20,24,card-40,30,ACCENT);text(tile,r->items[i].title,14,card-12,card-28,24,INK);text(tile,r->items[i].artist,14,card+34,card-28,18,MUTED);}
@@ -152,7 +153,7 @@ static void render(void){if(!root)return;lv_obj_clean(root);body=NULL;mini_title
     update();app_request_fast_refresh();
 }
 static void tick(lv_timer_t *t){(void)t;if(!root)return;ms_item previous=state.current;om_get_view(&state);
-    int redraw=state.busy!=rendered_busy||state.action!=rendered_action||strcmp(previous.id,state.current.id)||last_theme!=ui_theme_current();
+    int redraw=state.content_revision!=rendered_content_revision||state.busy!=rendered_busy||state.action!=rendered_action||strcmp(previous.id,state.current.id)||last_theme!=ui_theme_current();
     if(!state.busy&&state.error==MS_OK&&state.action==OM_ALBUM&&page==ALBUM){detail=state.result;if(autoplay_id[0]){for(int i=0;i<detail.count;i++)if(!strcmp(detail.items[i].id,autoplay_id)){autoplay_id[0]=0;play_detail(i);return;}autoplay_id[0]=0;}}
     if(!state.busy&&state.action==OM_SAVE&&state.error==MS_OK&&page==SERVER){ms_erase(&draft,sizeof(draft));page=LIBRARY;om_submit(OM_LIBRARY,NULL,0,NULL);redraw=1;}
     if(redraw)render();else update();
