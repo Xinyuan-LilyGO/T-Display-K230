@@ -14,6 +14,7 @@ typedef struct {
 static char ui_language[8] = UI_LANG_EN;
 
 static const ui_translation_t ui_translations[] = {
+    { "Current sound", "当前音效", "現在の通知音" },
     { "Session not running", "推流会话未运行", "配信セッション停止" },
     { "networks found", "个网络", "件のネットワーク" },
     { "No log yet", "暂无日志", "ログなし" },
