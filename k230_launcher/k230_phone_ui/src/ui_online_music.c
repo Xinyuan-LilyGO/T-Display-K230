@@ -233,13 +233,14 @@ static void render(void){if(!root)return;lv_obj_clean(root);body=NULL;mini_title
         if(page==ALBUM){int size=landscape?260:280;cover(body,landscape?0:(content_w-size)/2,0,size);
             int dx=landscape?310:0,dy=landscape?0:306,dw=content_w-dx;
             text(body,detail.parent.title,dx,dy,dw,30,INK);text(body,detail.parent.artist,dx,dy+52,dw,24,MUTED);button(body,detail.full?"Album exceeds 200 songs":"播放专辑",dx,dy+102,dw,all,0,1);
-            if(landscape) character(body,0,286,260,96);
+            if(landscape) character(body,0,276,260,52);
             y=landscape?216:dy+192;
         }
         ms_result *r=page==ALBUM?&detail:&state.result;
         if(!r->count){text(body,page==SEARCH?"没有搜索结果":"曲库为空。添加音乐后重试。",0,y+40,content_w,24,MUTED);y+=112;}
         else if(page==LIBRARY||page==ARTIST){int cols=landscape?4:2,gap=20,card=(content_w-gap*(cols-1))/cols;
             int rows=(r->count+cols-1)/cols,tile_h=card+92;
+            if(landscape&&tile_h>h-top-mini_h-24)tile_h=h-top-mini_h-24;
             if(!landscape&&rows>0&&rows<=2){int fill=(h-top-mini_h-48)/rows-20;if(fill>tile_h)tile_h=fill;}
             for(int i=0;i<r->count;i++){int x=(i%cols)*(card+gap),ay=y+(i/cols)*(tile_h+20);lv_obj_t *tile=panel(body,x,ay,card,tile_h);lv_obj_add_flag(tile,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(tile,row,LV_EVENT_CLICKED,(void *)(intptr_t)i);
                 text(tile,LV_SYMBOL_AUDIO,20,24,card-40,30,ACCENT);text(tile,r->items[i].title,14,tile_h-104,card-28,24,INK);text(tile,r->items[i].artist,14,tile_h-58,card-28,18,MUTED);}
