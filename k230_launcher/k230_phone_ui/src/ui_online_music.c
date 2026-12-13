@@ -67,12 +67,19 @@ static void tool_icon(lv_event_t *e){
     int kind=(int)(intptr_t)lv_event_get_user_data(e);lv_obj_t *o=lv_event_get_target(e);lv_area_t a;lv_obj_get_coords(o,&a);
     lv_layer_t *l=lv_event_get_layer(e);int scale=2,x=(a.x1+a.x2)/2-24,y=(a.y1+a.y2)/2-24;lv_color_t c=ui_theme_color(INK);
 #define L(a,b,d,f) icon_line(l,x,y,scale,a,b,d,f,c)
-    if(kind==2){lv_draw_arc_dsc_t arc;lv_draw_arc_dsc_init(&arc);arc.center.x=x+24;arc.center.y=y+24;arc.radius=19;arc.start_angle=0;arc.end_angle=360;arc.width=3;arc.color=c;lv_draw_arc(l,&arc);L(12,11,12,17);L(12,7,12,7);}
+    if(kind==2){lv_draw_arc_dsc_t arc;lv_draw_arc_dsc_init(&arc);arc.center.x=x+24;arc.center.y=y+24;arc.radius=19;arc.start_angle=0;arc.end_angle=360;arc.width=3;arc.color=c;lv_draw_arc(l,&arc);L(12,11,12,17);L(12,7,12,8);}
     else if(kind==1){L(3,5,20,5);L(3,10,20,10);L(3,15,12,15);L(3,20,12,20);L(17,15,21,18);L(21,18,17,21);L(17,21,17,15);}
     else if(state.mode==OM_ORDER){L(3,6,14,6);L(3,12,10,12);L(3,18,8,18);L(14,12,21,12);L(18,9,21,12);L(21,12,18,15);}
     else {L(4,11,4,6);L(4,6,21,6);L(17,2,21,6);L(21,6,17,10);L(20,13,20,18);L(20,18,3,18);L(7,14,3,18);L(3,18,7,22);
         if(state.mode==OM_REPEAT_ONE){L(11,11,12,10);L(12,10,12,15);}}
 #undef L
+}
+static void eva_play_shape(lv_event_t *e){
+    lv_area_t a;lv_obj_get_coords(lv_event_get_target(e),&a);lv_layer_t *l=lv_event_get_layer(e);
+    lv_draw_triangle_dsc_t t;lv_draw_triangle_dsc_init(&t);t.color=ui_theme_color(0xFFA45C);
+    t.p[0]=(lv_point_precise_t){a.x1+3,a.y1+3};t.p[1]=(lv_point_precise_t){a.x1+32,a.y1+3};t.p[2]=(lv_point_precise_t){a.x1+3,a.y1+32};lv_draw_triangle(l,&t);
+    t.color=ui_theme_color(BG);t.p[0]=(lv_point_precise_t){a.x2-15,a.y1};t.p[1]=(lv_point_precise_t){a.x2,a.y1};t.p[2]=(lv_point_precise_t){a.x2,a.y1+15};lv_draw_triangle(l,&t);
+    t.p[0]=(lv_point_precise_t){a.x1,a.y2-15};t.p[1]=(lv_point_precise_t){a.x1,a.y2};t.p[2]=(lv_point_precise_t){a.x1+15,a.y2};lv_draw_triangle(l,&t);
 }
 static void tool_row(lv_obj_t *p,int center,int y,int landscape){
     int d=71,gap=landscape?4:8;
@@ -211,6 +218,7 @@ static void render(void){if(!root)return;lv_obj_clean(root);body=NULL;mini_title
         transport_next=round_button(body,LV_SYMBOL_NEXT,tx+d+cgap+main_d+cgap,cy+(main_d-d)/2,d,skip,1,0);
         /* In landscape the central Minecraft/EVA shape remains theme-specific. */
         if(landscape&&square())lv_obj_set_style_radius(play_label,ui_theme_current()==UI_THEME_MARIO?3:0,0);
+        if(landscape&&ui_theme_current()==UI_THEME_EVA)lv_obj_add_event_cb(play_label,eva_play_shape,LV_EVENT_DRAW_MAIN,NULL);
         tool_row(body,landscape?content_w/5:x+cw/2,landscape?246:cy+main_d+gap,landscape);
         int vy=landscape?392:bottom-62;
         lv_obj_t *vol=lv_slider_create(body);lv_obj_set_pos(vol,x+62,vy+15);lv_obj_set_size(vol,cw-148,10);slider_style(vol);lv_slider_set_range(vol,0,ui_audio_get_volume_max());lv_slider_set_value(vol,ui_audio_get_volume_value(),LV_ANIM_OFF);lv_obj_add_event_cb(vol,volume,LV_EVENT_VALUE_CHANGED,NULL);lv_obj_add_event_cb(vol,volume,LV_EVENT_RELEASED,NULL);text(body,LV_SYMBOL_VOLUME_MAX,x,vy,48,24,MUTED);
