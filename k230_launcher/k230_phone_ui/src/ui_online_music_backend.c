@@ -28,11 +28,12 @@
 #define OM_VOLUME "/root/.k230_phone_audio_volume"
 #define OM_PCM "/root/app/k230_phone_ui/k230_pcm_volume"
 /* Session and status contain no URL, account, password, salt or token. */
-typedef struct {char magic[8];pid_t pid;unsigned long long start;int index,paused;ms_result queue;} session;
-typedef struct {int state,elapsed;unsigned long long decoded;} stream_status;
+typedef struct {char magic[8];pid_t pid;unsigned long long start;int index,paused,mode,state,elapsed,pending,seek;ms_result queue;} session;
+typedef struct {int state,elapsed;pid_t pid;unsigned long long decoded;} stream_status;
 typedef struct {ms_config config;ms_item song;int seek;} stream_job;
 typedef struct {om_action action;char value[MS_TEXT];int offset;ms_config config;unsigned generation;} request;
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t playback_lock=PTHREAD_MUTEX_INITIALIZER,session_lock=PTHREAD_MUTEX_INITIALIZER;
 static pthread_once_t once=PTHREAD_ONCE_INIT;
 static pthread_t thread, playback_thread;
 static ms_config config;
@@ -68,10 +69,10 @@ static int load_private(const char *path,void *p,size_t n) {
     int fd=open(path,O_RDONLY|O_NOFOLLOW|O_CLOEXEC);if(fd<0)return 0;struct stat st;
     int ok=fstat(fd,&st)==0&&S_ISREG(st.st_mode)&&st.st_uid==geteuid()&&(st.st_mode&077)==0&&(size_t)st.st_size==n&&read_all(fd,p,n);close(fd);return ok;
 }
-static void save_session(void) {session s;pthread_mutex_lock(&lock);s=playing;pthread_mutex_unlock(&lock);save_private(OM_SESSION,&s,sizeof(s));}
+static void save_session(void) {session s;pthread_mutex_lock(&session_lock);pthread_mutex_lock(&lock);playing.state=view.state;playing.elapsed=view.elapsed;playing.pending=play_pending;playing.seek=seek_pending;s=playing;pthread_mutex_unlock(&lock);save_private(OM_SESSION,&s,sizeof(s));pthread_mutex_unlock(&session_lock);}
 static int cancelled(void *p) {unsigned n=*(unsigned *)p;pthread_mutex_lock(&lock);int yes=n!=generation;pthread_mutex_unlock(&lock);return yes;}
 static void publish_current(void) {
-    view.queue_count=playing.queue.count;view.index=playing.index;
+    view.queue_count=playing.queue.count;view.index=playing.index;view.mode=playing.mode;
     if(playing.index>=0&&playing.index<playing.queue.count){view.current=playing.queue.items[playing.index];view.duration=view.current.duration;}
 }
 static void start_track(int seek) {
@@ -130,7 +131,7 @@ static void perform(request *r) {
     if(e==MS_OK)e=ms_request(&r->config,method,params,result,cancelled,&r->generation);
     if(e==MS_OK&&r->action==OM_SAVE) {
         if(!save_private(OM_CONFIG_PATH,&r->config,sizeof(r->config)))e=MS_STORAGE;
-        else {pthread_mutex_lock(&lock);kill_player();play_generation++;play_pending=0;config=r->config;memset(&playing,0,sizeof(playing));memcpy(playing.magic,"OMv1",5);view.configured=1;view.state=OM_IDLE;view.queue_count=0;memset(&view.current,0,sizeof(view.current));pthread_mutex_unlock(&lock);unlink(OM_SESSION);}
+        else {pthread_mutex_lock(&lock);kill_player();play_generation++;play_pending=0;config=r->config;memset(&playing,0,sizeof(playing));memcpy(playing.magic,"OMv2",5);view.configured=1;view.state=OM_IDLE;view.queue_count=0;memset(&view.current,0,sizeof(view.current));pthread_mutex_unlock(&lock);unlink(OM_SESSION);}
     }
     pthread_mutex_lock(&lock);
     if(r->generation==generation){view.busy=0;view.error=e;view.action=r->action;view.offset=r->offset;view.content_revision++;if(e==MS_OK&&r->action<=OM_ARTIST)view.result=*result;else if(e!=MS_OK)memset(&view.result,0,sizeof(view.result));view.revision++;}
@@ -139,7 +140,8 @@ static void perform(request *r) {
 static void monitor(void) {
     stream_status status={0};int have=load_private(OM_STATUS,&status,sizeof(status));int advance=0,retry=0;
     pthread_mutex_lock(&lock);
-    if(playing.pid>0) {
+    if(playing.pid>0 && !play_pending && !stop_requested) {
+        have=have && status.pid==playing.pid;
         int exit_code;waitpid(playing.pid,&exit_code,WNOHANG);
         if(have&&status.elapsed>=0&&view.elapsed!=status.elapsed){view.elapsed=status.elapsed;view.revision++;}
         om_play_state state=view.state;
@@ -148,11 +150,18 @@ static void monitor(void) {
         else if(have&&status.decoded>0)state=OM_PLAYING;
         else if(!alive())state=OM_FAILED;
         if(state!=view.state){view.state=state;view.revision++;}
-        if(state==OM_ENDED){playing.pid=0;playing.start=0;if(playing.index+1<playing.queue.count){playing.index++;view.retry_count=0;advance=1;}}
+        if(state==OM_ENDED){
+            playing.pid=0;playing.start=0;
+            if(playing.mode==OM_REPEAT_ONE)advance=1;
+            else if(playing.index+1<playing.queue.count){playing.index++;advance=1;}
+            else if(playing.mode==OM_REPEAT_ALL){playing.index=0;advance=1;}
+            if(advance){view.retry_count=0;play_pending=1;seek_pending=0;}
+            else {view.elapsed=view.duration;session_dirty=1;}
+        }
         if(state==OM_FAILED){playing.pid=0;playing.start=0;view.error=MS_NETWORK;view.revision++;if(view.retry_count<2){view.retry_count++;retry=1;}}
     }
     int pos=view.elapsed;pthread_mutex_unlock(&lock);
-    if(advance)start_track(0);else if(retry){struct timespec delay={1,0};nanosleep(&delay,NULL);pthread_mutex_lock(&lock);int cancelled_retry=stop_requested||play_pending;pthread_mutex_unlock(&lock);if(!cancelled_retry)start_track(pos);}
+    if(retry){struct timespec delay={1,0};nanosleep(&delay,NULL);pthread_mutex_lock(&lock);int cancelled_retry=stop_requested||play_pending;pthread_mutex_unlock(&lock);if(!cancelled_retry)start_track(pos);}
 }
 static void *run(void *unused) {
     (void)unused;
@@ -167,7 +176,7 @@ static void *run(void *unused) {
 static void *playback_run(void *unused) {
     (void)unused;
     for(;;){int play=0,seek=0,dirty=0;
-        pthread_mutex_lock(&lock);
+        pthread_mutex_lock(&playback_lock);pthread_mutex_lock(&lock);
         if(stop_requested){kill_player();stop_requested=0;unlink(OM_SESSION);}
         for(unsigned i=0;i<retired_count;){int status;pid_t reaped=waitpid(retired[i],&status,WNOHANG);if(reaped==retired[i]||(reaped<0&&errno==ECHILD))retired[i]=retired[--retired_count];else i++;}
         if(session_dirty){dirty=1;session_dirty=0;}
@@ -175,7 +184,7 @@ static void *playback_run(void *unused) {
         pthread_mutex_unlock(&lock);
         if(dirty)save_session();
         if(play)start_track(seek);
-        monitor();struct timespec delay={0,100000000};nanosleep(&delay,NULL);
+        monitor();pthread_mutex_unlock(&playback_lock);struct timespec delay={0,100000000};nanosleep(&delay,NULL);
     }return NULL;
 }
 static void initialize(void) {
@@ -186,14 +195,24 @@ static void initialize(void) {
     curl_global_init(CURL_GLOBAL_DEFAULT);
     if(!load_private(OM_CONFIG_PATH,&config,sizeof(config))||!ms_config_valid(&config))ms_erase(&config,sizeof(config));
     view.configured=ms_config_valid(&config);view.index=-1;
-    if(load_private(OM_SESSION,&playing,sizeof(playing))&&!memcmp(playing.magic,"OMv1",5)&&playing.queue.count>0&&playing.queue.count<=MS_MAX_ITEMS&&playing.index>=0&&playing.index<playing.queue.count&&alive()){
+    if(load_private(OM_SESSION,&playing,sizeof(playing))&&!memcmp(playing.magic,"OMv2",5)&&playing.queue.count>0&&playing.queue.count<=MS_MAX_ITEMS&&playing.index>=0&&playing.index<playing.queue.count&&playing.mode>=OM_ORDER&&playing.mode<=OM_REPEAT_ONE){
         /* Session metadata is local-only but still validate terminators before rendering. */
         int valid=1;for(int i=0;i<playing.queue.count;i++){ms_item *it=&playing.queue.items[i];if(!memchr(it->title,0,MS_TEXT)||!memchr(it->artist,0,MS_TEXT)||!memchr(it->album,0,MS_TEXT)||!memchr(it->id,0,MS_ID)||!memchr(it->cover,0,MS_ID))valid=0;}
-        if(valid){publish_current();view.state=playing.paused?OM_PAUSED:OM_BUFFERING;}else memset(&playing,0,sizeof(playing));
+        if(valid){
+            publish_current();view.elapsed=playing.elapsed;
+            play_pending=playing.pending;seek_pending=playing.seek;
+            view.state=playing.pid>0?(playing.paused?OM_PAUSED:OM_BUFFERING):(playing.state==OM_ENDED?OM_ENDED:OM_PAUSED);
+            /* A helper may finish while Launcher exec is in progress. Keep its
+             * PID and consume the matching terminal status in monitor(). */
+        }else memset(&playing,0,sizeof(playing));
     }else memset(&playing,0,sizeof(playing));
-    memcpy(playing.magic,"OMv1",5);initialized=pthread_create(&thread,NULL,run,NULL)==0;if(initialized){pthread_detach(thread);if(pthread_create(&playback_thread,NULL,playback_run,NULL)==0)pthread_detach(playback_thread);else initialized=0;}
+    memcpy(playing.magic,"OMv2",5);initialized=pthread_create(&thread,NULL,run,NULL)==0;if(initialized){pthread_detach(thread);if(pthread_create(&playback_thread,NULL,playback_run,NULL)==0)pthread_detach(playback_thread);else initialized=0;}
 }
 void om_init(void){pthread_once(&once,initialize);}
+/* Rotation exec is the only synchronous session flush. Serialize with
+ * spawning/terminal advancement so the new process adopts a complete state. */
+void om_prepare_exec(void){if(initialized){pthread_mutex_lock(&playback_lock);if(stop_requested)unlink(OM_SESSION);else save_session();}}
+void om_cancel_exec(void){if(initialized)pthread_mutex_unlock(&playback_lock);}
 void om_get_view(om_view *v){om_init();pthread_mutex_lock(&lock);*v=view;pthread_mutex_unlock(&lock);}
 void om_get_config(ms_config *c){om_init();pthread_mutex_lock(&lock);*c=config;pthread_mutex_unlock(&lock);}
 int om_submit(om_action a,const char *v,int offset,const ms_config *c){
@@ -208,6 +227,9 @@ void om_play_album(const ms_result *r,int index){om_init();if(!r||index<0||index
 void om_stop(void){if(!initialized)return;pthread_mutex_lock(&lock);play_generation++;signal_player(SIGCONT);signal_player(SIGTERM);stop_requested=1;play_pending=0;view.state=OM_IDLE;view.revision++;pthread_mutex_unlock(&lock);}
 int om_active(void){if(!initialized)return 0;pthread_mutex_lock(&lock);int a=playing.pid>0||play_pending;pthread_mutex_unlock(&lock);return a;}
 void om_toggle(void){om_init();pthread_mutex_lock(&lock);if(playing.pid>0){playing.paused=!playing.paused;signal_player(playing.paused?SIGSTOP:SIGCONT);view.state=playing.paused?OM_PAUSED:OM_PLAYING;view.revision++;session_dirty=1;}else if(playing.queue.count){play_pending=1;seek_pending=0;view.retry_count=0;stop_requested=0;}pthread_mutex_unlock(&lock);}
+void om_set_mode(om_repeat_mode mode){om_init();if(mode<OM_ORDER||mode>OM_REPEAT_ONE)return;pthread_mutex_lock(&lock);playing.mode=mode;view.mode=mode;view.revision++;session_dirty=1;pthread_mutex_unlock(&lock);}
+void om_get_queue(ms_result *r){om_init();pthread_mutex_lock(&lock);*r=playing.queue;pthread_mutex_unlock(&lock);}
+void om_select(int index){om_init();pthread_mutex_lock(&lock);if(index>=0&&index<playing.queue.count){play_generation++;playing.index=index;play_pending=1;seek_pending=0;view.retry_count=0;stop_requested=0;}pthread_mutex_unlock(&lock);}
 void om_next(int delta){om_init();pthread_mutex_lock(&lock);int i=playing.index+delta;if(i>=0&&i<playing.queue.count){play_generation++;playing.index=i;play_pending=1;seek_pending=0;view.retry_count=0;stop_requested=0;}pthread_mutex_unlock(&lock);}
 void om_seek(int s){om_init();pthread_mutex_lock(&lock);if(s>=0&&s<view.duration){play_generation++;seek_pending=s;play_pending=1;view.retry_count=0;stop_requested=0;}pthread_mutex_unlock(&lock);}
 int om_copy_cover(void *p,unsigned revision){pthread_mutex_lock(&lock);int ok=cover_valid&&revision==view.cover_revision;if(ok)memcpy(p,pixels,OM_COVER_BYTES);pthread_mutex_unlock(&lock);return ok;}
@@ -238,7 +260,7 @@ int om_stream_worker(void) {
         execl("/bin/sh","sh","-c",command,(char *)NULL);_exit(127);}
     close(input[0]);close(progress_pipe[1]);if(child<0)return 2;
     fcntl(input[1],F_SETFL,O_NONBLOCK);fcntl(progress_pipe[0],F_SETFL,O_NONBLOCK);
-    pump p={.input=input[1],.progress=progress_pipe[0],.seek=job.seek};p.status.state=OM_BUFFERING;p.status.elapsed=job.seek;
+    pump p={.input=input[1],.progress=progress_pipe[0],.seek=job.seek};p.status.pid=getpid();p.status.state=OM_BUFFERING;p.status.elapsed=job.seek;
     char encoded[MS_ID*3],params[MS_ID*3+96];ms_encode(job.song.id,encoded,sizeof(encoded));
     snprintf(params,sizeof(params),"id=%s&format=raw",encoded);
     curl_global_init(CURL_GLOBAL_DEFAULT);

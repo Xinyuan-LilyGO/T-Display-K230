@@ -22,6 +22,9 @@ void om_get_view(om_view *v){*v=mock;}
 void om_get_config(ms_config *c){*c=mock_config;}
 int om_submit(om_action a,const char *v,int n,const ms_config *c){(void)v;(void)n;(void)c;submitted=a;if(a==OM_COVER){mock.cover_revision++;return 1;}mock.busy=1;mock.action=a;return 1;}
 void om_play_album(const ms_result *r,int i){play_count++;mock.current=r->items[i];mock.index=i;mock.queue_count=r->count;mock.state=OM_PLAYING;mock.duration=mock.current.duration;}
+void om_set_mode(om_repeat_mode m){mock.mode=m;}
+void om_get_queue(ms_result *r){*r=mock.result;}
+void om_select(int i){om_play_album(&mock.result,i);}
 void om_toggle(void){pause_count++;mock.state=mock.state==OM_PAUSED?OM_PLAYING:OM_PAUSED;}
 void om_next(int i){mock.index+=i;}
 void om_seek(int i){seek_value=i;}
@@ -53,7 +56,16 @@ int main(void){lv_init();ui_theme_init();ui_fonts_init();lv_display_t *d=lv_disp
  for(int theme=0;theme<UI_THEME_BUILTIN_COUNT;theme++)for(int landscape=0;landscape<2;landscape++){
   test_w=landscape?1232:568;test_h=landscape?568:1232;lv_display_set_resolution(d,test_w,test_h);ui_theme_apply(theme);ui_online_music_cleanup();lv_obj_clean(screen);ui_online_music_create(screen);page=PLAYER;state=mock;render();lv_obj_update_layout(root);
   lv_obj_t *frame=lv_obj_get_parent(cover_image);if(!landscape)assert(abs((lv_obj_get_x(frame)+lv_obj_get_width(frame)/2)-(test_w-64)/2)<=1);
-  assert(!find(root,"正在播放"));assert(mock.state==OM_PAUSED&&mock.index==0);assert(cover_placeholder&&seek_slider);assert(lv_obj_get_height(seek_slider)>=8);
+  assert(!find(root,"正在播放"));assert(mock.state==OM_PAUSED&&mock.index==0);assert(cover_placeholder&&seek_slider);
+  int d=landscape?98:113;
+  assert(lv_obj_get_width(transport_prev)==d&&lv_obj_get_height(transport_prev)==d);
+  assert(lv_obj_get_width(transport_next)==d&&lv_obj_get_height(transport_next)==d);
+  assert(lv_obj_get_style_radius(transport_prev,0)==LV_RADIUS_CIRCLE);
+  for(int i=0;i<3;i++)assert(lv_obj_get_width(tools[i])==lv_obj_get_height(tools[i])&&lv_obj_get_style_radius(tools[i],0)==LV_RADIUS_CIRCLE);
+  for(int i=0;i<3;i++){lv_obj_send_event(mode_button,LV_EVENT_CLICKED,NULL);assert(state.mode==mock.mode);}
+  lv_obj_send_event(tools[2],LV_EVENT_CLICKED,NULL);assert(playback_panel==2&&find(root,"曲目信息"));click("关闭");
+  lv_obj_send_event(tools[1],LV_EVENT_CLICKED,NULL);assert(playback_panel==1&&find(root,"Second song"));click("Second song");tick(NULL);assert(mock.index==1);om_select(0);mock.state=OM_PAUSED;tick(NULL);
+  lv_obj_update_layout(root);assert(lv_obj_get_y(transport_prev)+d<lv_obj_get_height(body));assert(lv_obj_get_height(seek_slider)>=8);
  }
  assert(ui_online_music_handle_back()&&page==LIBRARY);assert(!ui_online_music_handle_back());
  ui_online_music_cleanup();assert(!root&&!timer);for(size_t i=0;i<sizeof(draft);i++)assert(((unsigned char *)&draft)[i]==0);

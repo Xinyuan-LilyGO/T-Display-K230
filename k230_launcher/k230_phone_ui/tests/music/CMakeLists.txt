@@ -28,3 +28,7 @@ add_test(NAME subsonic_http COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE
 add_library(music_backend_check OBJECT ${SRC}/ui_online_music_backend.c)
 target_include_directories(music_backend_check PRIVATE ${SRC} ${CURL_INCLUDE_DIR})
 target_compile_options(music_backend_check PRIVATE -Wall -Wextra -Wpedantic)
+add_executable(music_backend_test ../music_backend_test.c)
+target_link_libraries(music_backend_test PRIVATE music_subsonic pthread)
+target_compile_options(music_backend_test PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME music_backend_lifecycle COMMAND music_backend_test)

@@ -1461,6 +1461,7 @@ static void restart_for_display_orientation(const char *value)
     setenv(DISPLAY_ROTATION_ENV, display_orientation_value, 1);
     setenv(DISPLAY_ORIENTATION_ENV, display_orientation_value, 1);
     setenv(DISPLAY_ROTATION_RESTART_ENV, "1", 1);
+    om_prepare_exec();
     if(current_page == PAGE_ONLINE_MUSIC) setenv("K230_ONLINE_MUSIC_RESUME_UI", "1", 1);
 #if K230_PAGE_SMOKE_TEST
     /* Keep the fullswitch harness active after the normal rotation exec. */
@@ -1468,6 +1469,7 @@ static void restart_for_display_orientation(const char *value)
 #else
     execl(PHONE_UI_BIN, "k230_phone_ui", NULL);
 #endif
+    om_cancel_exec();
     touch_trace_log("DISPLAY_ORIENTATION_RESTART_FAILED errno=%d", errno);
 }
 

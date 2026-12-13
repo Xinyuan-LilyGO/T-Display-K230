@@ -5,22 +5,29 @@
 #define OM_COVER_SIZE 320
 #define OM_COVER_BYTES (OM_COVER_SIZE*OM_COVER_SIZE*2)
 typedef enum { OM_IDLE, OM_BUFFERING, OM_PLAYING, OM_PAUSED, OM_ENDED, OM_FAILED } om_play_state;
+typedef enum { OM_ORDER, OM_REPEAT_ALL, OM_REPEAT_ONE } om_repeat_mode;
 typedef enum { OM_LIBRARY, OM_SEARCH, OM_ALBUM, OM_ARTIST, OM_TEST, OM_SAVE, OM_COVER } om_action;
 typedef struct {
     unsigned revision, cover_revision, content_revision;
     int busy, configured, offset, queue_count, index, elapsed, duration, retry_count;
     om_play_state state;
+    om_repeat_mode mode;
     ms_error error;
     om_action action;
     ms_result result;
     ms_item current;
 } om_view;
 void om_init(void);
+void om_prepare_exec(void);
+void om_cancel_exec(void);
 void om_get_view(om_view *);
 void om_get_config(ms_config *); /* UI thread; never log returned fields. */
 int om_submit(om_action, const char *value, int offset, const ms_config *);
 void om_play_album(const ms_result *, int index);
 void om_toggle(void);
+void om_set_mode(om_repeat_mode);
+void om_get_queue(ms_result *);
+void om_select(int index);
 void om_next(int delta);
 void om_seek(int seconds);
 void om_stop(void); /* synchronous signal only, no join or I/O */
