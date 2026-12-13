@@ -27,6 +27,7 @@ static int config_dirty, redraw;
 
 static void render(void);
 static void render_editor(void);
+static const char *connection_text(void);
 static void wipe_token(void)
 {
     volatile char *p = draft_token;
@@ -42,8 +43,9 @@ static void set_notice(const char *text)
 {
     if(text != notice) snprintf(notice, sizeof(notice), "%s", text ? text : "");
     if(status_label) {
-        lv_label_set_text(status_label, ui_tr(notice));
-        lv_obj_set_style_text_font(status_label, ui_font_for_text(ui_tr(notice), &lv_font_montserrat_16), 0);
+        const char *shown = ui_tr(notice[0] ? notice : connection_text());
+        lv_label_set_text(status_label, shown);
+        lv_obj_set_style_text_font(status_label, ui_font_for_text(shown, &lv_font_montserrat_16), 0);
     }
 }
 static lv_obj_t *text(lv_obj_t *parent, const char *value, int x, int y, int w, int size, uint32_t color)
@@ -468,7 +470,7 @@ static void add_card(lv_obj_t *parent, size_t index, int x, int y, int w)
     const ui_ha_card_t *card = editing ? &draft.cards[index] : &state.cards.cards[index];
     const ha_client_entity_t *entity = find_entity(card->entity_id);
     int enabled = controls_enabled(entity);
-    lv_obj_t *tile = ha_panel(parent, x, y, w, 144);
+    lv_obj_t *tile = ha_panel(parent, x, y, w, 132);
     lv_obj_set_style_pad_all(tile, 13, 0);
     lv_obj_set_style_bg_color(tile, lv_color_hex(entity && entity->power_known && entity->power_on ? UI_THEME_HA_ON : UI_THEME_HA_SURFACE), 0);
     lv_obj_set_style_border_color(tile, lv_color_hex(UI_THEME_HA_EDGE), 0);
@@ -491,8 +493,8 @@ static void add_card(lv_obj_t *parent, size_t index, int x, int y, int w)
     lv_obj_t *room = text(tile, subtitle, 52, 28, w - 82 - (has_toggle ? 58 : 0), 16, UI_THEME_HA_MUTED);
     lv_label_set_long_mode(room, LV_LABEL_LONG_DOT);
     if(editing) {
-        button(tile, "Edit", 0, 66, (w - 38) / 2, card_edit_cb, (intptr_t)index, state.busy);
-        lv_obj_t *remove = button(tile, "Remove", (w - 38) / 2 + 10, 66, (w - 38) / 2, card_delete_cb, (intptr_t)index, state.busy);
+        button(tile, "Edit", 0, 60, (w - 38) / 2, card_edit_cb, (intptr_t)index, state.busy);
+        lv_obj_t *remove = button(tile, "Remove", (w - 38) / 2 + 10, 60, (w - 38) / 2, card_delete_cb, (intptr_t)index, state.busy);
         lv_obj_set_style_text_color(lv_obj_get_child(remove, 0), lv_color_hex(UI_THEME_HA_DANGER), 0);
         return;
     }
@@ -541,15 +543,15 @@ static void add_card(lv_obj_t *parent, size_t index, int x, int y, int w)
         if(temperature) {
             char value[48];
             snprintf(value, sizeof(value), "%.1f %s", current / 10, entity->temperature_unit);
-            button(tile, "-", 0, 66, 44, temperature_step_cb, (intptr_t)(index * 2), !enabled || current <= low);
-            lv_obj_t *target = text(tile, value, 54, 78, w - 136, 22, UI_THEME_HA_INK);
+            button(tile, "-", 0, 60, 44, temperature_step_cb, (intptr_t)(index * 2), !enabled || current <= low);
+            lv_obj_t *target = text(tile, value, 54, 72, w - 136, 22, UI_THEME_HA_INK);
             lv_obj_set_style_text_align(target, LV_TEXT_ALIGN_CENTER, 0);
-            button(tile, "+", w - 72, 66, 44, temperature_step_cb, (intptr_t)(index * 2 + 1), !enabled || current >= high);
+            button(tile, "+", w - 72, 60, 44, temperature_step_cb, (intptr_t)(index * 2 + 1), !enabled || current >= high);
             return;
         }
-        text(tile, description, 0, 65, w - 28, 16, UI_THEME_HA_MUTED);
+        text(tile, description, 0, 57, w - 28, 16, UI_THEME_HA_MUTED);
         lv_obj_t *slider = lv_slider_create(tile);
-        lv_obj_set_pos(slider, 8, 99);
+        lv_obj_set_pos(slider, 8, 89);
         lv_obj_set_size(slider, w - 46, 8);
         lv_obj_set_style_pad_all(slider, 6, LV_PART_KNOB);
         lv_obj_set_style_bg_color(slider, lv_color_hex(UI_THEME_HA_EDGE), LV_PART_MAIN);
@@ -584,12 +586,12 @@ static void back_cb(lv_event_t *e)
 }
 static void panel_heading(int w)
 {
-    int landscape = ui_is_landscape();
+    int wide = ui_is_landscape() && w >= 1050;
     int title_x = app_edge_back_enabled() ? 40 : 108;
     if(!app_edge_back_enabled()) button(content, LV_SYMBOL_LEFT, 0, 0, 56, back_cb, 0, 0);
     lv_obj_t *home = ui_label(content, LV_SYMBOL_HOME, &lv_font_montserrat_28, UI_THEME_HA_ACCENT);
     lv_obj_set_pos(home, title_x - 40, 8);
-    lv_obj_t *title = ui_label(content, "Home Assistant", landscape ? &lv_font_montserrat_32 : &lv_font_montserrat_28, UI_THEME_HA_INK);
+    lv_obj_t *title = ui_label(content, "Home Assistant", wide ? &lv_font_montserrat_32 : &lv_font_montserrat_24, UI_THEME_HA_INK);
     lv_obj_set_pos(title, title_x, 5);
     lv_obj_update_layout(title);
     lv_obj_t *art = lv_obj_create(content);
@@ -598,8 +600,8 @@ static void panel_heading(int w)
     lv_obj_set_size(art, 66, 32);
     lv_obj_clear_flag(art, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(art, character_draw, LV_EVENT_DRAW_MAIN, NULL);
-    int y = landscape ? 0 : 56;
-    int x = landscape ? w - (server_page ? 260 : 404) : 0;
+    int y = wide ? 0 : 56;
+    int x = wide ? w - (server_page ? 260 : 404) : 0;
     if(server_page) {
         button(content, "Panel", x, y, 124, switch_page, 0, 0);
         button(content, "Server", x + 136, y, 124, switch_page, 1, 0);
@@ -634,10 +636,16 @@ static void render_panel(int w, int h)
         snprintf(rooms + len, sizeof(rooms) - len, "\n%s", room);
     }
     if(!selected) room_filter[0] = 0;
-    int filter_y = ui_is_landscape() ? 62 : 116;
+    int wide = ui_is_landscape() && w >= 1050;
+    int filter_x = wide ? (app_edge_back_enabled() ? 388 : 448) : w - 140;
+    int filter_w = wide ? (app_edge_back_enabled() ? 240 : 204) : 140;
+    int grid_y = wide ? 56 : 116;
     lv_obj_t *filter = lv_dropdown_create(content);
-    lv_obj_set_pos(filter, 0, filter_y);
-    lv_obj_set_size(filter, 260, 48);
+    lv_obj_set_pos(filter, filter_x, 0);
+    lv_obj_set_size(filter, filter_w, 48);
+    lv_obj_set_style_pad_all(filter, 8, 0);
+    lv_obj_set_style_radius(filter, 6, 0);
+    lv_obj_set_style_border_width(filter, 1, 0);
     lv_obj_set_style_bg_color(filter, lv_color_hex(UI_THEME_HA_ON), 0);
     lv_obj_set_style_text_color(filter, lv_color_hex(UI_THEME_HA_INK), 0);
     lv_obj_set_style_border_color(filter, lv_color_hex(UI_THEME_HA_EDGE), 0);
@@ -647,9 +655,12 @@ static void render_panel(int w, int h)
     lv_obj_update_layout(filter);
     constrain_dropdown(filter);
     lv_obj_add_event_cb(filter, room_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    connection_label = text(content, connection_text(), 280, filter_y + 14, w - 280, 16, UI_THEME_HA_MUTED);
-    lv_label_set_long_mode(connection_label, LV_LABEL_LONG_DOT);
-    card_grid = ha_scroll_panel(content, 0, filter_y + 62, w, h - filter_y - 62);
+    if(wide) {
+        int connection_x = filter_x + filter_w + 12;
+        connection_label = text(content, connection_text(), connection_x, 14, w - 404 - connection_x - 12, 16, UI_THEME_HA_MUTED);
+        lv_label_set_long_mode(connection_label, LV_LABEL_LONG_DOT);
+    }
+    card_grid = ha_scroll_panel(content, 0, grid_y, w, h - grid_y);
     lv_obj_set_style_pad_all(card_grid, 0, 0);
     lv_obj_set_style_bg_opa(card_grid, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(card_grid, 0, 0);
@@ -662,7 +673,7 @@ static void render_panel(int w, int h)
     for(size_t i = 0; i < cards->count; i++) {
         const char *room = cards->cards[i].room[0] ? cards->cards[i].room : ui_tr("Unassigned");
         if(room_filter[0] && strcmp(room_filter, room)) continue;
-        add_card(card_grid, i, (visible_cards % columns) * (tile_w + 12), (visible_cards / columns) * 156, tile_w);
+        add_card(card_grid, i, (visible_cards % columns) * (tile_w + 12), (visible_cards / columns) * 142, tile_w);
         visible_cards++;
     }
     char total[96];

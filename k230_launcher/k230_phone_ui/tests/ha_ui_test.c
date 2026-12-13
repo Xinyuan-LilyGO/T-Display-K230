@@ -272,6 +272,12 @@ static void character_layout_test(lv_display_t *disp)
             assert(reading_bounds.y2 < tile_bounds.y2);
             lv_obj_t *first = lv_obj_get_child(card_grid, 0), *second = lv_obj_get_child(card_grid, 1);
             assert(portrait ? lv_obj_get_x(first) == lv_obj_get_x(second) : lv_obj_get_y(first) == lv_obj_get_y(second));
+            if(!portrait) {
+                lv_area_t grid_bounds, third_row_bounds;
+                lv_obj_get_coords(card_grid, &grid_bounds);
+                lv_obj_get_coords(lv_obj_get_child(card_grid, 8), &third_row_bounds);
+                assert(third_row_bounds.y2 <= grid_bounds.y2);
+            }
             const lv_image_dsc_t *art = ui_ha_character(themes[t]);
             assert(art && art->header.h <= 32 && art->header.w <= 66);
             char path[96];
