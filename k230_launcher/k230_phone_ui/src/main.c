@@ -1,6 +1,7 @@
 #include "ui_christmas.h"
 #include "ui_iphone_glass.h"
 #include "ui_retro_theme.h"
+#include "ui_minecraft.h"
 #include <dirent.h>
 #include <errno.h>
 #include <ctype.h>
@@ -324,6 +325,7 @@ static lv_obj_t *ui_stage_obj;
 static lv_obj_t *page_root;
 static lv_obj_t *status_bar_obj;
 static int status_bar_shade_overlay;
+static int status_preview_theme = -1;
 static lv_obj_t *status_group_obj;
 static lv_obj_t *status_audio_item_obj;
 static lv_obj_t *status_audio_earphone_img;
@@ -1907,8 +1909,8 @@ static void app_apply_theme_styles(int theme_index)
     ui_retro_theme_apply();
     if(time_label && lv_obj_is_valid(time_label))
         lv_obj_set_local_style_prop(time_label, LV_STYLE_TEXT_COLOR,
-            (lv_style_value_t){.color = ui_theme_current() == UI_THEME_MARIO ?
-                lv_color_hex(0xFFF4CC) : ui_theme_color(0xF2F5F8)}, 0);
+            (lv_style_value_t){.color = ui_theme_current() == UI_THEME_MARIO ? lv_color_hex(0xFFF4CC) :
+                ui_theme_current() == UI_THEME_MINECRAFT ? lv_color_hex(0xEEF0DE) : ui_theme_color(0xF2F5F8)}, 0);
     ui_status_shade_theme_changed();
 }
 
@@ -5825,6 +5827,7 @@ static void status_audio_set_obj_visible(lv_obj_t *obj, int visible)
 static uint32_t status_theme_role(uint32_t color)
 {
     if(ui_theme_current() == UI_THEME_CHRISTMAS && color != 0xEF4D5A) return 0xF5A524;
+    if(ui_theme_current() == UI_THEME_MINECRAFT && color != 0xEF4D5A) return 0xC5DD9C;
     if(ui_theme_current() == UI_THEME_MARIO && color != 0xEF4D5A) return 0xFFD36C;
     if(ui_theme_current() == UI_THEME_EVA && color != 0xEF4D5A) return 0x25C281;
     if((ui_theme_current() == UI_THEME_IPHONE_GLASS || ui_theme_current() == UI_THEME_LIQUID_GLASS) && color != 0xEF4D5A) return 0xF2F5F8;
@@ -5844,8 +5847,10 @@ static void status_audio_set_image_color(lv_obj_t *obj, uint32_t color)
     if(!obj || !lv_obj_is_valid(obj)) {
         return;
     }
+    int saved_theme = ui_theme_render_begin(status_preview_theme);
     lv_obj_set_style_image_recolor(obj, ui_theme_color(status_theme_role(color)), 0);
     lv_obj_set_style_image_recolor_opa(obj, LV_OPA_COVER, 0);
+    ui_theme_render_end(saved_theme);
 }
 
 static lv_obj_t *status_audio_png_image(lv_obj_t *parent, const char *path)
@@ -5988,10 +5993,12 @@ static uint32_t status_gps_color(void)
 static void status_set_label_color(lv_obj_t *obj, uint32_t color)
 {
     if(obj && lv_obj_is_valid(obj)) {
+        int saved_theme = ui_theme_render_begin(status_preview_theme);
         uint32_t role = status_theme_role(color);
         lv_obj_set_style_text_color(obj, lv_color_hex(role), 0);
         lv_obj_set_style_image_recolor(obj, ui_theme_color(role), 0);
         lv_obj_set_style_image_recolor_opa(obj, LV_OPA_COVER, 0);
+        ui_theme_render_end(saved_theme);
     }
 }
 
@@ -6327,6 +6334,7 @@ static void status_bar_update(lv_timer_t *timer)
         return;
     }
 
+    int saved_theme = ui_theme_render_begin(status_preview_theme);
     ui_network_sync_default_route("status-bar");
 
     wifi_present = path_exists("/sys/class/net/" NET_WIFI_IFACE);
@@ -6358,15 +6366,16 @@ static void status_bar_update(lv_timer_t *timer)
     status_set_label_color(status_ble_label, status_ble_color());
     status_update_audio_route();
     status_update_battery();
+    ui_theme_render_end(saved_theme);
 }
 
 static void status_bar_relayout(void)
 {
-    const int status_group_w = status_group_width_current();
-
     if(!status_bar_obj || !lv_obj_is_valid(status_bar_obj)) {
         return;
     }
+    int saved_theme = ui_theme_render_begin(status_preview_theme);
+    const int status_group_w = status_group_width_current();
     status_apply_theme_visibility();
     lv_obj_set_size(status_bar_obj, display_logical_width(), STATUS_BAR_H);
     if(time_label && lv_obj_is_valid(time_label)) {
@@ -6392,6 +6401,7 @@ static void status_bar_relayout(void)
         lv_obj_align(status_group_obj, LV_ALIGN_RIGHT_MID,
                      -STATUS_BAR_SAFE_SIDE, 0);
     }
+    ui_theme_render_end(saved_theme);
 }
 
 void app_set_status_bar_shade_overlay(int active)
@@ -6432,9 +6442,11 @@ static void status_bar_make_passive(lv_obj_t *obj)
 
 static void create_status_bar(lv_obj_t *scr)
 {
+    int saved_theme = ui_theme_render_begin(status_preview_theme);
     const int status_group_w = status_group_width_current();
     lv_obj_t *bar = lv_obj_create(scr);
     status_bar_obj = bar;
+    ui_theme_set_render_scope(bar, status_preview_theme);
     ui_christmas_status(bar);
     ui_iphone_glass_wallpaper(bar);
     ui_retro_theme_status(bar);
@@ -6448,9 +6460,9 @@ static void create_status_bar(lv_obj_t *scr)
 
     time_label = label(bar, "--:--", &lv_font_montserrat_20, 0xF2F5F8);
     lv_obj_align(time_label, LV_ALIGN_CENTER, 0, 0);
-    if(ui_theme_current() == UI_THEME_MARIO)
+    if(ui_theme_current() == UI_THEME_MARIO || ui_theme_current() == UI_THEME_MINECRAFT)
         lv_obj_set_local_style_prop(time_label, LV_STYLE_TEXT_COLOR,
-            (lv_style_value_t){.color = lv_color_hex(0xFFF4CC)}, 0);
+            (lv_style_value_t){.color = lv_color_hex(ui_theme_current() == UI_THEME_MARIO ? 0xFFF4CC : 0xEEF0DE)}, 0);
 
     status_group_obj = lv_obj_create(bar);
     lv_obj_set_size(status_group_obj, status_group_w, STATUS_BAR_ITEM_H);
@@ -6480,6 +6492,24 @@ static void create_status_bar(lv_obj_t *scr)
     update_time_labels(NULL);
     status_bar_update(NULL);
     status_bar_relayout();
+    ui_theme_render_end(saved_theme);
+}
+
+void app_preview_status_bar_theme(int index)
+{
+    if(index < 0 || index >= UI_THEME_COUNT) index = -1;
+    if(index == status_preview_theme) return;
+    status_preview_theme = index;
+    if(index == UI_THEME_CUSTOM) ui_theme_render_load_custom();
+    if(!status_bar_obj || !lv_obj_is_valid(status_bar_obj)) return;
+    /* Reuse the real shared status bar and live hardware state. Rebuild only
+     * this subtree so preview-specific chrome, clock and icon visibility all
+     * agree while desktop bindings and the committed theme remain untouched. */
+    lv_obj_t *parent = lv_obj_get_parent(status_bar_obj);
+    lv_obj_delete(status_bar_obj);
+    status_bar_obj = NULL;
+    create_status_bar(parent);
+    lv_obj_move_foreground(status_bar_obj);
 }
 
 void app_set_wifi_status(const char *state)
@@ -6581,6 +6611,7 @@ static lv_obj_t *icon_tile(lv_obj_t *parent, const app_item_t *item,
     lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(name, LV_ALIGN_TOP_MID, 0, name_y);
     make_click_forwarder(name);
+    ui_minecraft_grid_label(name);
 
     return tile;
 }
@@ -6987,6 +7018,8 @@ static void create_home(lv_obj_t *scr)
 
             home_summary_create(dash, 22, 122, left_w - 44, body_h - 130, 0);
             home_summary_refresh();
+            ui_minecraft_home_bind(scr, dash, home_summary_weather_icon,
+                                   home_summary_weather_temperature, home_summary_weather_city);
         } else {
             home_time_label = NULL;
             date_label = NULL;
@@ -13468,6 +13501,7 @@ static void create_gallery_page(lv_obj_t *scr)
 
 static void cleanup_page_state(void)
 {
+    ui_minecraft_home_leave();
     camera_stop_preview();
     ui_audio_cleanup();
     /* RF Explorer owns the shared LoRa HAL from a cancellable worker.  Stop
@@ -15042,6 +15076,19 @@ static void page_smoke_test_timer_cb(lv_timer_t *timer)
 #endif
 
 #if K230_PAGE_SMOKE_TEST
+/* Fullswitch-only native capture: exercise real-time animation with the same
+ * RGB buffer/PNG encoder as the Launcher screenshot action, without a toast. */
+static uint32_t minecraft_capture_start;
+static unsigned minecraft_capture_frame;
+static void minecraft_ui_capture(lv_timer_t *timer)
+{
+    char path[256],error[160];
+    uint32_t elapsed=lv_tick_get()-minecraft_capture_start;
+    int rc=screenshot_save_current_frame(path,sizeof(path),error,sizeof(error));
+    touch_trace_log("MINECRAFT_CAPTURE frame=%u elapsed=%u result=%d path=%s",
+                    minecraft_capture_frame++,elapsed,rc,rc==0?path:error);
+    if(elapsed>=18000) {lv_timer_delete(timer);touch_trace_log("MINECRAFT_CAPTURE_COMPLETE");}
+}
 static void ha_ui_smoke_capture(lv_timer_t *timer)
 {
     (void)timer;
@@ -15174,7 +15221,11 @@ int main(void)
     lv_timer_create(status_bar_update, 3000, NULL);
     ui_wifi_autoconnect_start();
 #if K230_PAGE_SMOKE_TEST
-    if(getenv("K230_HA_UI_TEST")) {
+    if(getenv("K230_MINECRAFT_UI_TEST")) {
+        ui_theme_apply(UI_THEME_MINECRAFT);
+        minecraft_capture_start=lv_tick_get();minecraft_capture_frame=0;
+        lv_timer_create(minecraft_ui_capture,120,NULL);
+    } else if(getenv("K230_HA_UI_TEST")) {
         app_nav_to_page(PAGE_HOME_ASSISTANT);
         if(strcmp(getenv("K230_HA_UI_TEST"), "server") == 0) ui_home_assistant_show_server();
         touch_trace_log("HA_UI_TEST page=%s", getenv("K230_HA_UI_TEST"));

@@ -18,6 +18,9 @@
 #include "ui_prefs.h"
 #include "ui_status_model.h"
 #include "ui_theme.h"
+#include "ui_shade_skins.h"
+#include "ui_skin_picker.h"
+#include "ui_power_manager.h"
 #include "ui_wifi.h"
 
 #include <errno.h>
@@ -135,13 +138,13 @@ static int toggle_busy[SHADE_TOGGLE_COUNT];
 
 /* notification panel widgets */
 static lv_obj_t *notif_list;
+static lv_obj_t *notif_art;
 static lv_obj_t *notif_count_label;
 static lv_obj_t *notif_time_label;
 static unsigned notif_displayed_generation;
 
 /* skin picker */
 static lv_obj_t *skin_overlay;
-static lv_obj_t *skin_grid;
 static int skin_overlay_open;
 static int shade_theme_pending;
 void ui_status_shade_theme_changed(void) { shade_theme_pending = 1; }
@@ -160,7 +163,6 @@ static void shade_refresh_timer_cb(lv_timer_t *timer);
 static void shade_animate_close(void);
 static void shade_animate_open(int32_t from_y);
 static void shade_skin_picker_open(void);
-static void shade_skin_picker_refresh(void);
 static void shade_clear_event_cb(lv_event_t *event);
 
 static int shade_sheet_height(void)
@@ -667,6 +669,7 @@ void ui_status_shade_force_close(void)
     memset(toggle_card, 0, sizeof(toggle_card));
     memset(toggle_status, 0, sizeof(toggle_status));
     notif_list = NULL;
+    notif_art = NULL;
     notif_count_label = NULL;
     notif_time_label = NULL;
     brightness_slider = NULL;
@@ -761,6 +764,9 @@ static void shade_consume_gesture(void)
 
 void ui_status_shade_poll(void)
 {
+    /* Screen-off and shutdown fade discard a draft on the LVGL thread. */
+    if(skin_overlay_open && ui_power_manager_touch_blocked())
+        ui_status_shade_force_close();
     /* Keep the active picker alive until Done has released its input target.
      * Theme colors update immediately; geometry is rebuilt after dismissal. */
     if(shade_theme_pending && !skin_overlay_open && !shade_animating) {
@@ -801,7 +807,14 @@ void ui_status_shade_poll(void)
 static lv_obj_t *shade_label(lv_obj_t *parent, const char *text,
                              const lv_font_t *font, uint32_t color)
 {
-    return ui_label(parent, text, font, color);
+    lv_obj_t *label=ui_label(parent, text, font, color);
+    if(ui_shade_skin_active()) {
+        int mc=ui_theme_current()==UI_THEME_MINECRAFT;
+        int muted=color==0x8B98A8;
+        ui_shade_skin_text(label, ui_shade_skin_featured()?ui_shade_skin_ink(muted):shade_sheet_kind==SHADE_KIND_CONTROLS && mc ?
+                          (muted?0xC6CEB6:0xFFFBE5) : mc?0x233B2C:muted?0x385979:0x193A60);
+    }
+    return label;
 }
 
 static lv_obj_t *shade_clock_create(lv_obj_t *parent)
@@ -1054,6 +1067,22 @@ static lv_obj_t *notif_row(lv_obj_t *parent, const ui_notification_t *n,
     hint = shade_label(row, shade_notification_hint(n->source),
                        &lv_font_montserrat_14, 0x8B98A8);
     lv_obj_set_pos(hint, 40, h - 30);
+    if(ui_shade_skin_active()) {
+        ui_shade_skin_surface(row,UI_SHADE_CARD);
+        lv_obj_set_style_radius(dot,0,0);
+        ui_theme_set_bg_fixed(dot,lv_color_hex(ui_theme_current()==UI_THEME_MINECRAFT?0x638D43:0xE48C20),0);
+        ui_shade_skin_text(time_label,ui_theme_current()==UI_THEME_MINECRAFT?0x5E6048:0x5B4C29);
+        ui_shade_skin_text(body,ui_theme_current()==UI_THEME_MINECRAFT?0x294332:0x5B4C29);
+        ui_shade_skin_text(hint,ui_theme_current()==UI_THEME_MINECRAFT?0x5E6048:0x69552F);
+        if(ui_shade_skin_featured()) {
+            ui_shade_skin_text(body,ui_shade_skin_ink(1));ui_shade_skin_text(time_label,ui_shade_skin_ink(1));
+            ui_shade_skin_text(hint,ui_shade_skin_accent(1));ui_theme_set_bg_fixed(dot,lv_color_hex(ui_shade_skin_accent(1)),0);
+            /* Every stored byte may wrap; let long content grow the row and
+             * scroll, rather than clipping it to the reference's short card. */
+            lv_obj_set_style_max_height(body,LV_COORD_MAX,0);lv_obj_update_layout(body);
+            h=LV_MAX(h,lv_obj_get_height(body)+84);lv_obj_set_height(row,h);lv_obj_set_y(hint,h-30);
+        }
+    }
     if(ui_theme_current()==UI_THEME_LIQUID_GLASS) {
         ui_iphone_glass_surface(row,0);
         lv_obj_set_pos(source,100,10);lv_obj_set_pos(body,100,36);
@@ -1103,6 +1132,7 @@ static void shade_refresh_notifications(void)
     }
 
     lv_obj_clean(notif_list);
+    if(notif_art)lv_obj_remove_flag(notif_art,LV_OBJ_FLAG_HIDDEN);
 
     if(count == 0) {
         lv_obj_t *empty = shade_label(notif_list, "No new notifications",
@@ -1116,14 +1146,21 @@ static void shade_refresh_notifications(void)
         return;
     }
 
-    w = landscape ? (ui_theme_current()==UI_THEME_LIQUID_GLASS ? shade_sheet_width()-76 : 816) : shade_sheet_width() - 56;
+    lv_obj_update_layout(notif_list);
+    w = lv_obj_get_width(notif_list);
     row_h = landscape ? (ui_theme_current()==UI_THEME_LIQUID_GLASS ? 104 : 122) : 148;
     gap = 14;
     list_y = 0;
 
     for(i = 0; i < count; ++i) {
-        notif_row(notif_list, &records[i], list_y, w, row_h);
-        list_y += row_h + gap;
+        lv_obj_t *row=notif_row(notif_list, &records[i], list_y, w, row_h);
+        lv_obj_update_layout(row);
+        list_y += lv_obj_get_height(row) + gap;
+    }
+    if(notif_art) {
+        /* Decoration yields the entire right column to longer/more rows. */
+        int content_bottom=lv_obj_get_y(notif_list)+list_y-gap;
+        lv_obj_set_flag(notif_art,LV_OBJ_FLAG_HIDDEN,content_bottom>lv_obj_get_y(notif_art)-18);
     }
 }
 
@@ -1131,11 +1168,13 @@ static void shade_build_notifications(void)
 {
     lv_obj_t *sheet = shade_sheet_begin();
     lv_obj_t *label;
+    lv_obj_t *clear_button=NULL;
     int landscape = shade_is_landscape();
     int w = shade_sheet_width();
     int h = shade_sheet_height();
 
     shade_sheet_kind = SHADE_KIND_NOTIFICATIONS;
+    if(ui_shade_skin_active()) ui_shade_skin_sheet(sheet,0);
     if(landscape && ui_theme_current()==UI_THEME_LIQUID_GLASS) {
         label=shade_label(sheet,"Notification center",&lv_font_montserrat_24,0xF2F5F8);
         lv_obj_set_pos(label,38,90);
@@ -1181,6 +1220,7 @@ static void shade_build_notifications(void)
 
         {
             lv_obj_t *clear = lv_obj_create(sheet);
+            clear_button=clear;
 
             lv_obj_set_pos(clear, 36, h - 88);
             lv_obj_set_size(clear, 314, 54);
@@ -1230,6 +1270,7 @@ static void shade_build_notifications(void)
 
         {
             lv_obj_t *clear = lv_obj_create(sheet);
+            clear_button=clear;
 
             lv_obj_set_pos(clear, w - 132, 232);
             lv_obj_set_size(clear, 104, 44);
@@ -1258,6 +1299,18 @@ static void shade_build_notifications(void)
         lv_obj_set_scrollbar_mode(notif_list, LV_SCROLLBAR_MODE_AUTO);
     }
 
+    if(ui_shade_skin_active()) {
+        /* Preserve the existing clock, summary, clear and scroll hierarchy. */
+        notif_art=ui_shade_skin_art(sheet,0);
+        if(notif_art)lv_obj_move_to_index(notif_art,0);
+        ui_shade_skin_surface(clear_button,UI_SHADE_BUTTON);
+        if(ui_theme_current()==UI_THEME_MINECRAFT || ui_shade_skin_featured())
+            ui_shade_skin_text(lv_obj_get_child(clear_button,0),ui_shade_skin_featured()?ui_shade_skin_ink(0):0xFFFBE5);
+        if(landscape) {
+            lv_obj_set_width(notif_list,w-416);
+            lv_obj_set_height(notif_list,h-112);
+        }
+    }
     notif_displayed_generation = 0;
     shade_refresh_notifications();
 }
@@ -1485,6 +1538,11 @@ static lv_obj_t *shade_toggle_card_create(lv_obj_t *parent, shade_toggle_t t,
     lv_label_set_long_mode(status, LV_LABEL_LONG_DOT);
 
     if(ui_theme_current() == UI_THEME_LIQUID_GLASS) ui_iphone_glass_surface(card, 0);
+    if(ui_shade_skin_active()) {
+        ui_shade_skin_surface(card,UI_SHADE_TOGGLE);
+        ui_shade_skin_text(icon,ui_shade_skin_featured()?ui_shade_skin_accent(1):ui_theme_current()==UI_THEME_MINECRAFT?0xB4D879:0x577F4B);
+        lv_obj_set_pos(icon,20,16);lv_obj_set_pos(name,20,48);lv_obj_set_pos(status,20,82);
+    }
     toggle_card[t] = card;
     toggle_status[t] = status;
     return card;
@@ -1516,6 +1574,7 @@ static void shade_capsule_draw(lv_event_t *event)
     int brightness = (int)(intptr_t)lv_event_get_user_data(event);
     int percent = lv_slider_get_value(slider);
     int liquid = ui_theme_current() == UI_THEME_LIQUID_GLASS;
+    if(ui_shade_skin_active()) {ui_shade_skin_capsule(event,brightness,percent);return;}
     lv_layer_t *layer = lv_event_get_layer(event);
     lv_area_t a, clip = layer->_clip_area, fill;
     lv_obj_get_coords(slider, &a);
@@ -1620,164 +1679,22 @@ static void shade_skin_button_event_cb(lv_event_t *event)
 
 /* ---------------- skin picker ---------------- */
 
-static void shade_skin_card_event_cb(lv_event_t *event)
+static void shade_skin_committed(void)
 {
-    int index = (int)(intptr_t)lv_event_get_user_data(event);
-
-    if(lv_event_get_code(event) != LV_EVENT_CLICKED) {
-        return;
-    }
-    ui_haptic_play_touch();
-    if(index == UI_THEME_CUSTOM) {
-        ui_theme_reload_custom();
-    }
-    if(ui_theme_apply(index) == 0) {
-        ui_prefs_set("ui.theme", ui_theme_id(index));
-        shade_skin_picker_refresh();
-    }
-}
-
-static void shade_skin_done_event_cb(lv_event_t *event)
-{
-    (void)event;
-    ui_haptic_play_touch();
-    if(skin_overlay && lv_obj_is_valid(skin_overlay)) {
-        lv_obj_delete(skin_overlay);
-    }
     skin_overlay = NULL;
     skin_overlay_open = 0;
-}
-
-static void shade_skin_picker_refresh(void)
-{
-    if(skin_overlay_open && skin_grid && lv_obj_is_valid(skin_grid)) {
-        for(int i = 0; i < UI_THEME_COUNT; ++i) {
-            lv_obj_t *card = lv_obj_get_child(skin_grid, i);
-            lv_obj_set_style_border_width(card, i == ui_theme_current() ? 2 : 0, 0);
-        }
-    }
+    /* Commit returns to the selected desktop even when opened over an app. */
+    ui_status_shade_force_close();
+    app_nav_to_page(PAGE_HOME);
 }
 
 static void shade_skin_picker_open(void)
 {
-    lv_obj_t *overlay;
-    lv_obj_t *title;
-    lv_obj_t *grid;
-    lv_obj_t *done;
-    lv_obj_t *done_label;
-    int landscape = shade_is_landscape();
-    int w = shade_sheet_width();
-    int h = shade_sheet_height();
-    int cols = landscape ? 4 : 2;
-    int gap = 14;
-    int margin = landscape ? 48 : 28;
-    int card_w = (w - margin * 2 - gap * (cols - 1)) / cols;
-    int card_h = landscape ? 132 : 152;
-    int grid_top = landscape ? 110 : 174;
-    int grid_bottom = h - (landscape ? 82 : 136);
-    int grid_w = gap * (cols - 1) + card_w * cols;
-    int i;
-
-    if(!shade_sheet || !lv_obj_is_valid(shade_sheet)) {
-        return;
-    }
-    if(skin_overlay && lv_obj_is_valid(skin_overlay)) {
-        lv_obj_delete(skin_overlay);
-    }
-    skin_overlay = NULL;
-    overlay = lv_obj_create(shade_sheet);
-    skin_overlay = overlay;
-    skin_overlay_open = 1;
-    lv_obj_set_pos(overlay, 0, 0);
-    lv_obj_set_size(overlay, w, h);
-    lv_obj_set_style_bg_color(overlay, lv_color_hex(0x0B0F14), 0);
-    lv_obj_set_style_bg_opa(overlay, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(overlay, 0, 0);
-    lv_obj_set_style_pad_all(overlay, 0, 0);
-    lv_obj_clear_flag(overlay, LV_OBJ_FLAG_SCROLLABLE);
-
-    title = shade_label(overlay, "Choose skin", &lv_font_montserrat_20,
-                        0xF2F5F8);
-    lv_obj_set_pos(title, margin, landscape ? 66 : 124);
-
-    /* Only the cards scroll; header and footer remain fixed touch targets. */
-    grid = lv_obj_create(overlay);
-    skin_grid = grid;
-    lv_obj_set_pos(grid, margin, grid_top);
-    lv_obj_set_size(grid, grid_w, grid_bottom - grid_top);
-    lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(grid, 0, 0);
-    lv_obj_set_style_pad_all(grid, 0, 0);
-    lv_obj_set_style_radius(grid, 0, 0);
-    lv_obj_set_scroll_dir(grid, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(grid, LV_SCROLLBAR_MODE_AUTO);
-    lv_obj_clear_flag(grid, LV_OBJ_FLAG_SCROLL_CHAIN_VER | LV_OBJ_FLAG_SCROLL_ELASTIC);
-
-    for(i = 0; i < UI_THEME_COUNT; ++i) {
-        lv_obj_t *card = lv_obj_create(grid);
-        lv_obj_t *swatch = lv_obj_create(card);
-        lv_obj_t *name;
-        lv_obj_t *category;
-        int col = i % cols;
-        int row = i / cols;
-
-        lv_obj_set_pos(card, col * (card_w + gap), row * (card_h + gap));
-        lv_obj_set_size(card, card_w, card_h);
-        lv_obj_set_style_bg_color(card, lv_color_hex(0x171F28), 0);
-        lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(card, 18, 0);
-        lv_obj_set_style_border_width(card, i == ui_theme_current() ? 2 : 0,
-                                      0);
-        lv_obj_set_style_border_color(card, lv_color_hex(0x25C281), 0);
-        lv_obj_set_style_pad_all(card, 0, 0);
-        lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(card, shade_skin_card_event_cb, LV_EVENT_CLICKED,
-                            (void *)(intptr_t)i);
-
-        lv_obj_set_pos(swatch, 0, 0);
-        lv_obj_set_size(swatch, card_w, card_h - 66);
-        lv_obj_set_style_radius(swatch, 16, 0);
-        /* Fixed color: the preview must show each skin's own surface
-         * regardless of the currently active theme. */
-        ui_theme_set_bg_fixed(swatch,
-                              ui_theme_color_for_index(i, 0x0B0F14), 0);
-        lv_obj_set_style_bg_opa(swatch, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(swatch, 0, 0);
-        lv_obj_set_style_pad_all(swatch, 0, 0);
-        lv_obj_clear_flag(swatch, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-
-        name = shade_label(card, ui_tr(ui_theme_name(i)),
-                           &lv_font_montserrat_16, 0xF2F5F8);
-        lv_obj_set_pos(name, 14, card_h - 56);
-        lv_obj_set_width(name, card_w - 28);
-        lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
-
-        category = shade_label(card, i == UI_THEME_CUSTOM ? "custom.json" :
-                               (i == 0 || i == 1 || i == UI_THEME_CHRISTMAS ||
-                                (i == UI_THEME_IPHONE_GLASS || i == UI_THEME_LIQUID_GLASS || i == UI_THEME_EVA) ?
-                                ui_tr("Dark") : ui_tr("Light")),
-                               &lv_font_montserrat_14, 0x8B98A8);
-        lv_obj_set_pos(category, 14, card_h - 28);
-    }
-
-    done = lv_obj_create(overlay);
-    lv_obj_set_size(done, landscape ? 220 : 200, 52);
-    lv_obj_set_style_bg_color(done, lv_color_hex(0x1B2631), 0);
-    lv_obj_set_style_bg_opa(done, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(done, 16, 0);
-    lv_obj_set_style_border_width(done, 0, 0);
-    lv_obj_set_style_pad_all(done, 0, 0);
-    lv_obj_clear_flag(done, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(done, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(done, shade_skin_done_event_cb, LV_EVENT_CLICKED,
-                        NULL);
-    lv_obj_align(done, LV_ALIGN_BOTTOM_MID, 0, landscape ? -12 : -64);
-    done_label = shade_label(done, "Done", &lv_font_montserrat_18, 0xF2F5F8);
-    lv_obj_center(done_label);
-    lv_obj_update_layout(grid);
-    lv_obj_scroll_to_view(lv_obj_get_child(grid, ui_theme_current()), LV_ANIM_OFF);
-    lv_obj_move_foreground(overlay);
+    if(!shade_sheet || !lv_obj_is_valid(shade_sheet)) return;
+    skin_overlay = ui_skin_picker_open(shade_sheet, shade_sheet_width(),
+                                       shade_sheet_height(), shade_skin_committed);
+    skin_overlay_open = skin_overlay != NULL;
+    app_set_status_bar_shade_overlay(1);
 }
 
 /* ---------------- control status refresh ---------------- */
@@ -1791,6 +1708,11 @@ static void shade_set_toggle_active(shade_toggle_t toggle, int active)
     }
     if(ui_theme_current() == UI_THEME_LIQUID_GLASS) {
         lv_obj_set_style_bg_opa(card, active ? 70 : 20, LV_STATE_USER_2);
+    }
+    if(ui_shade_skin_active()) {
+        lv_obj_set_state(card,LV_STATE_USER_1,active);
+        if(ui_shade_skin_featured())ui_shade_skin_text(lv_obj_get_child(card,0),ui_shade_skin_accent(active));
+        lv_obj_invalidate(card);return;
     }
     if(active) {
         lv_obj_set_style_bg_color(card, lv_color_hex(0x203B32), 0);
@@ -1818,8 +1740,11 @@ static void shade_set_toggle_status(shade_toggle_t toggle, const char *text,
 {
     if(toggle_status[toggle] && lv_obj_is_valid(toggle_status[toggle])) {
         lv_label_set_text(toggle_status[toggle], text);
-        lv_obj_set_style_text_color(toggle_status[toggle],
-                                    lv_color_hex(color), 0);
+        if(ui_shade_skin_active())
+            ui_shade_skin_text(toggle_status[toggle],ui_shade_skin_featured()?
+                (lv_obj_has_state(toggle_card[toggle],LV_STATE_USER_1)?ui_shade_skin_accent(1):ui_shade_skin_ink(1)):ui_theme_current()==UI_THEME_MINECRAFT?
+                (lv_obj_has_state(toggle_card[toggle],LV_STATE_USER_1)?0xB4D879:0xC6CEB6):0x46683D);
+        else lv_obj_set_style_text_color(toggle_status[toggle],lv_color_hex(color),0);
     }
 }
 
@@ -2009,6 +1934,54 @@ static void shade_refresh_controls(void)
     }
 }
 
+static lv_obj_t *shade_pixel_button(lv_obj_t *sheet,const char *text,int x,int y,int w,
+                                    lv_event_cb_t callback)
+{
+    lv_obj_t *b=lv_obj_create(sheet);lv_obj_set_pos(b,x,y);lv_obj_set_size(b,w,ui_shade_skin_featured()?38:44);
+    lv_obj_set_style_pad_all(b,0,0);lv_obj_clear_flag(b,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b,LV_OBJ_FLAG_CLICKABLE);ui_shade_skin_surface(b,UI_SHADE_BUTTON);
+    lv_obj_add_event_cb(b,callback,LV_EVENT_CLICKED,NULL);
+    lv_obj_t *label=shade_label(b,text,&lv_font_montserrat_16,0xF2F5F8);lv_obj_center(label);
+    return b;
+}
+static void shade_build_pixel_controls(lv_obj_t *sheet)
+{
+    int mc=ui_theme_current()==UI_THEME_MINECRAFT,w=shade_sheet_width(),h=shade_sheet_height();
+    int featured=ui_shade_skin_featured();
+    int landscape=shade_is_landscape();char date[48];shade_format_date(date,sizeof(date));
+    ui_shade_skin_sheet(sheet,1);
+    lv_obj_t *label=shade_label(sheet,"Control center",&lv_font_montserrat_24,0xF2F5F8);
+    lv_obj_set_pos(label,landscape?(mc?57:46):42,landscape?(featured?94:mc?98:91):96);
+    label=shade_label(sheet,date,&lv_font_montserrat_14,0x8B98A8);
+    if(landscape)lv_obj_align(label,LV_ALIGN_TOP_RIGHT,-55,104);
+    else lv_obj_set_pos(label,42,140);
+    int card_w=landscape?(featured?214:mc?218:212):(w-100)/2,card_h=124;
+    int gap=landscape?(featured?21:mc?20:23):16,top=landscape?(featured?156:mc?169:154):220;
+    for(int i=0;i<SHADE_TOGGLE_COUNT;i++) {
+        int col=landscape?i%3:i%2,row=landscape?i/3:i/2;
+        shade_toggle_card_create(sheet,(shade_toggle_t)i,(featured&&landscape?48:50)+col*(card_w+gap),top+row*(card_h+18),card_w,card_h);
+    }
+    int panel_x=landscape?(featured?773:mc?777:772):50,panel_y=landscape?(featured?156:mc?169:154):704;
+    int panel_w=landscape?w-panel_x-50:w-100,panel_h=landscape?(featured?350:mc?338:356):400;
+    lv_obj_t *panel=lv_obj_create(sheet);lv_obj_set_pos(panel,panel_x,panel_y);
+    lv_obj_set_size(panel,panel_w,panel_h);lv_obj_set_style_pad_all(panel,0,0);
+    lv_obj_clear_flag(panel,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_CLICKABLE);
+    ui_shade_skin_surface(panel,UI_SHADE_SLIDER_PANEL);
+    for(int i=0;i<2;i++) {
+        int sw=featured?82:mc?84:88,sh=landscape?(featured?252:mc?252:258):280;
+        int sx=panel_x+panel_w*(i?70:35)/100-sw/2;
+        int sy=panel_y+(landscape?(featured?58:mc?53:57):65);
+        label=shade_label(sheet,i?"Media volume":"Brightness",&lv_font_montserrat_16,0xF2F5F8);
+        lv_obj_set_width(label,panel_w/2-10);lv_obj_set_style_text_align(label,LV_TEXT_ALIGN_CENTER,0);
+        lv_obj_set_pos(label,panel_x+panel_w*(i?70:35)/100-(panel_w/2-10)/2,panel_y+22);
+        shade_slider_card_create(sheet,"",sx,sy,sw,sh,!i);
+    }
+    shade_pixel_button(sheet,"Settings",50,landscape?h-(featured?100:mc?106:102):164,114,shade_settings_event_cb);
+    shade_pixel_button(sheet,"Skin",182,landscape?h-(featured?100:mc?106:102):164,114,shade_skin_button_event_cb);
+    ui_shade_skin_art(sheet,1);
+    shade_refresh_controls();
+}
+
 static void shade_build_controls(void)
 {
     lv_obj_t *sheet = shade_sheet_begin();
@@ -2018,6 +1991,7 @@ static void shade_build_controls(void)
     int h = shade_sheet_height();
 
     shade_sheet_kind = SHADE_KIND_CONTROLS;
+    if(ui_shade_skin_active()) {shade_build_pixel_controls(sheet);return;}
     if(landscape) {
         label = shade_clock_create(sheet);
         lv_obj_set_pos(label, 36, 92);

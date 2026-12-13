@@ -146,6 +146,8 @@ int app_get_backlight_state(int *value, int *max_value);
 void app_set_backlight_value(int percent);
 /* Temporarily lift the shared launcher status bar above the shade. LVGL thread. */
 void app_set_status_bar_shade_overlay(int active);
+/* Preview shared status chrome only; -1 restores the committed theme. */
+void app_preview_status_bar_theme(int index);
 /* Battery SoC from the status-bar probe cache: safe to call on the LVGL
  * thread, never performs I2C. */
 int app_get_battery_soc_cached(int *soc);

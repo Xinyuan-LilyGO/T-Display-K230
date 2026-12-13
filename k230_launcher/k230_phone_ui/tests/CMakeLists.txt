@@ -25,3 +25,44 @@ target_link_options(ha_ui_test PRIVATE -Wl,--gc-sections)
 target_link_libraries(ha_ui_test PRIVATE lvgl::lvgl pthread m)
 enable_testing()
 add_test(NAME ha_ui_flows COMMAND ha_ui_test)
+
+add_executable(minecraft_test minecraft_test.c ${SRC}/ui_theme.c ${SRC}/ui_theme_config.c)
+target_include_directories(minecraft_test PRIVATE ${SRC} ${LVGL_PARENT})
+target_compile_options(minecraft_test PRIVATE -Wall -Wextra)
+target_link_libraries(minecraft_test PRIVATE lvgl::lvgl m)
+add_test(NAME minecraft_chase_lifecycle COMMAND minecraft_test)
+
+option(UI_TEST_FREETYPE "Render local CJK evidence using host FreeType" OFF)
+if(UI_TEST_FREETYPE)
+    # The native compiler container supplies the host FreeType development files.
+    target_compile_definitions(lvgl PUBLIC LV_USE_FREETYPE=1)
+    target_include_directories(lvgl PUBLIC /usr/include/freetype2)
+    target_link_libraries(lvgl PUBLIC freetype)
+    set(TEST_FONT_DEFINITIONS
+        UI_CJK_FONT_PATH="${SRC}/fonts/ALIBABA-PUHUITI-MEDIUM.TTF"
+        UI_SC_FONT_PATH="${SRC}/fonts/NotoSansSC-Regular.otf"
+        UI_JA_FONT_PATH="${SRC}/fonts/NotoSansJP-Regular.otf"
+        UI_EMOJI_FONT_PATH="${SRC}/fonts/NotoColorEmoji.ttf")
+    target_compile_definitions(ha_ui_test PRIVATE ${TEST_FONT_DEFINITIONS})
+endif()
+add_executable(status_shade_test status_shade_test.c ${SRC}/ui_common.c
+    ${SRC}/ui_i18n.c ${SRC}/ui_theme.c ${SRC}/ui_theme_config.c
+    ${SRC}/ui_skin_picker.c ${SRC}/ui_status_model.c ${SRC}/ui_shade_skins.c ${SRC}/ui_retro_theme.c ${SRC}/ui_minecraft.c
+    ${SRC}/ui_iphone_glass.c ${SRC}/ui_christmas.c)
+target_include_directories(status_shade_test PRIVATE ${SRC} ${LVGL_PARENT})
+target_compile_definitions(status_shade_test PRIVATE ${TEST_FONT_DEFINITIONS})
+target_compile_options(status_shade_test PRIVATE -ffunction-sections -fdata-sections -Wall -Wextra)
+target_link_options(status_shade_test PRIVATE -Wl,--gc-sections)
+target_link_libraries(status_shade_test PRIVATE lvgl::lvgl pthread m)
+add_test(NAME status_shade_skins COMMAND status_shade_test)
+
+add_executable(skin_picker_test skin_picker_test.c ${SRC}/ui_common.c
+    ${SRC}/ui_i18n.c ${SRC}/ui_theme.c ${SRC}/ui_theme_config.c ${SRC}/ui_prefs.c
+    ${SRC}/ui_skin_picker.c ${SRC}/ui_status_model.c ${SRC}/ui_shade_skins.c
+    ${SRC}/ui_retro_theme.c ${SRC}/ui_minecraft.c ${SRC}/ui_iphone_glass.c ${SRC}/ui_christmas.c)
+target_include_directories(skin_picker_test PRIVATE ${SRC} ${LVGL_PARENT})
+target_compile_definitions(skin_picker_test PRIVATE ${TEST_FONT_DEFINITIONS})
+target_compile_options(skin_picker_test PRIVATE -ffunction-sections -fdata-sections -Wall -Wextra)
+target_link_options(skin_picker_test PRIVATE -Wl,--gc-sections)
+target_link_libraries(skin_picker_test PRIVATE lvgl::lvgl pthread m)
+add_test(NAME skin_picker_transaction COMMAND skin_picker_test)

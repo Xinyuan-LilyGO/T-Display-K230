@@ -27,7 +27,7 @@ typedef struct icon_box_entry {
 static icon_box_entry_t *icon_boxes;
 
 static const uint32_t icon_backgrounds[UI_THEME_COUNT] = {
-    0x1B2631, 0x182B41, 0xFFFFFF, 0xFAFFFC, 0xFFFBFD, 0x1E4235, 0x647CB9, 0x2D6B80, 0xFFC34E, 0x201A2D, 0xFFFBFD,
+    0x1B2631, 0x182B41, 0xFFFFFF, 0xFAFFFC, 0xFFFBFD, 0x1E4235, 0x647CB9, 0x2D6B80, 0xFFC34E, 0x201A2D, 0x6B815B, 0xFFFBFD,
 };
 
 static int christmas_index(int index, int settings)
@@ -53,6 +53,7 @@ static const uint32_t semantic_colors[UI_THEME_COUNT][6] = {
     {0xECFAFF, 0xECFAFF, 0xECFAFF, 0xECFAFF, 0xECFAFF, 0xECFAFF},
     {0x754109, 0x842F21, 0x216237, 0x754109, 0x842F21, 0x216237},
     {0xC4F45C, 0xBDA0EF, 0xFFA45C, 0xC4F45C, 0xBDA0EF, 0xFFA45C},
+    {0xE8F3D6, 0xFFE1A0, 0xE8F3D6, 0xE8F3D6, 0xFFE1A0, 0xE8F3D6},
     {0xC34D82, 0x9857A1, 0xB63E78, 0x865E73, 0x9857A1, 0xB66A32},
 };
 
@@ -74,7 +75,7 @@ static uint32_t icon_background_color(int theme)
 static void icon_box_apply_theme(lv_obj_t *box)
 {
     static const int radii[UI_THEME_COUNT] = {
-        4, LV_RADIUS_CIRCLE, 15, 26, LV_RADIUS_CIRCLE, 24, 24, 24, 0, 0, LV_RADIUS_CIRCLE,
+        4, LV_RADIUS_CIRCLE, 15, 26, LV_RADIUS_CIRCLE, 24, 24, 24, 0, 0, 0, LV_RADIUS_CIRCLE,
     };
     int theme = ui_theme_current();
     lv_color_t accent = ui_theme_color(0x25C281);

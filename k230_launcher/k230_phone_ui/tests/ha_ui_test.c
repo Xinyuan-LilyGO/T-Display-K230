@@ -299,6 +299,6 @@ int main(void)
     ui_home_assistant_handle_back(); assert(label_named(content, "No entities available. Refresh or check the server"));
     ui_home_assistant_cleanup(); ui_ha_backend_stop();
     long_entity_picker_test(disp);
-    puts("PASS: configuration, masked soft/hardware input, async failures, same-domain identity, zero brightness, card edit/rebind/delete/cancel/persistence, four orientations, eleven themes, unavailable/offline controls");
+    puts("PASS: configuration, masked soft/hardware input, async failures, same-domain identity, zero brightness, card edit/rebind/delete/cancel/persistence, four orientations, twelve themes, unavailable/offline controls");
     return 0;
 }

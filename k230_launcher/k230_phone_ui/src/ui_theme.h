@@ -9,14 +9,23 @@ extern "C" {
 #define UI_THEME_LIQUID_GLASS 7
 #define UI_THEME_MARIO 8
 #define UI_THEME_EVA 9
-#define UI_THEME_BUILTIN_COUNT 10
-#define UI_THEME_CUSTOM 10
-#define UI_THEME_COUNT 11
+#define UI_THEME_MINECRAFT 10
+#define UI_THEME_BUILTIN_COUNT 11
+#define UI_THEME_CUSTOM 11
+#define UI_THEME_COUNT 12
 void ui_theme_init(void);
 int ui_theme_index(const char *id);
 const char *ui_theme_id(int index);
 const char *ui_theme_name(int index);
 int ui_theme_current(void);
+/* LVGL-thread-only synchronous rendering scope. No theme apply, style walk,
+ * hook, or preference write. Nesting restores the caller's rendering scope. */
+int ui_theme_render_begin(int index);
+void ui_theme_render_end(int previous);
+/* Register before theme draw callbacks; confines their palette to this object. */
+void ui_theme_set_render_scope(lv_obj_t *obj, int index);
+/* Independently load the custom palette used by rendering scopes. */
+void ui_theme_render_load_custom(void);
 /* Call from the LVGL thread. Returns 0 when the theme was applied; the
  * caller is responsible for persisting the theme id afterwards. */
 int ui_theme_apply(int index);

@@ -1,4 +1,5 @@
 #include "ui_retro_theme.h"
+#include "ui_minecraft.h"
 #include "ui_theme.h"
 #include <stdint.h>
 
@@ -10,7 +11,7 @@ static binding_t *bindings;
 
 int ui_retro_theme_active(void)
 {
-    return ui_theme_current() == UI_THEME_MARIO || ui_theme_current() == UI_THEME_EVA;
+    return ui_theme_current() == UI_THEME_MARIO || ui_theme_current() == UI_THEME_EVA || ui_theme_current() == UI_THEME_MINECRAFT;
 }
 
 static void deleted(lv_event_t *e)
@@ -35,6 +36,7 @@ void ui_retro_theme_state(lv_obj_t *obj)
 
 void ui_retro_theme_apply(void)
 {
+    ui_minecraft_apply();
     for(binding_t *b = bindings; b; b = b->next)
         lv_obj_set_state(b->obj, LV_STATE_USER_3, ui_retro_theme_active());
 }
@@ -94,6 +96,7 @@ static unsigned palette_index(int index)
 
 uint32_t ui_retro_theme_ink(int index)
 {
+    if(ui_theme_current()==UI_THEME_MINECRAFT) return ui_minecraft_ink(index);
     static const uint32_t mario[]={0x754109,0x842F21,0x216237};
     static const uint32_t eva[]={0xC4F45C,0xBDA0EF,0xFFA45C};
     if(ui_theme_current()==UI_THEME_MARIO)return mario[palette_index(index)];
@@ -105,6 +108,7 @@ uint32_t ui_retro_theme_ink(int index)
 
 static void wallpaper(lv_event_t *e)
 {
+    if(ui_theme_current()==UI_THEME_MINECRAFT) { ui_minecraft_wallpaper(e); return; }
     if(!ui_retro_theme_active())return;
     lv_obj_t *o=lv_event_get_target(e); lv_layer_t *l=lv_event_get_layer(e);
     int w=lv_display_get_horizontal_resolution(lv_obj_get_display(o));
@@ -133,6 +137,7 @@ static void wallpaper(lv_event_t *e)
 
 static void status(lv_event_t *e)
 {
+    if(ui_theme_current()==UI_THEME_MINECRAFT) { ui_minecraft_status(e); return; }
     if(!ui_retro_theme_active())return;
     lv_area_t a;lv_obj_get_coords(lv_event_get_target(e),&a);
     lv_layer_t *l=lv_event_get_layer(e);int eva=ui_theme_current()==UI_THEME_EVA;
@@ -192,6 +197,7 @@ static void helmet(lv_layer_t *l,int x,int y)
 
 static void dashboard(lv_event_t *e)
 {
+    if(ui_theme_current()==UI_THEME_MINECRAFT) { ui_minecraft_dashboard(e); return; }
     if(!ui_retro_theme_active())return;
     lv_area_t a;lv_obj_get_coords(lv_event_get_target(e),&a);
     int w=lv_area_get_width(&a),h=lv_area_get_height(&a);
@@ -231,6 +237,7 @@ static void dashboard(lv_event_t *e)
 
 static void grid(lv_event_t *e)
 {
+    if(ui_theme_current()==UI_THEME_MINECRAFT) { ui_minecraft_grid(e); return; }
     if(!ui_retro_theme_active())return;
     lv_area_t a;lv_obj_get_coords(lv_event_get_target(e),&a);
     int w=lv_area_get_width(&a),h=lv_area_get_height(&a);lv_layer_t *l=lv_event_get_layer(e);
@@ -242,6 +249,7 @@ static void grid(lv_event_t *e)
 
 static void icon(lv_event_t *e)
 {
+    if(ui_theme_current()==UI_THEME_MINECRAFT) { ui_minecraft_icon(e); return; }
     if(!ui_retro_theme_active())return;
     intptr_t data=(intptr_t)lv_event_get_user_data(e);int index=data>>1,settings=data&1;
     lv_area_t a;lv_obj_get_coords(lv_event_get_target(e),&a);

@@ -213,12 +213,15 @@ set(RADIOLIB_REQUIRED_SOURCES
 
 set(K230_PHONE_UI_SOURCES
     ui_retro_theme.c
+    ui_minecraft.c
     ui_iphone_glass.c
     ui_christmas.c
     ui_theme.c
     ui_theme_config.c
     ui_status_model.c
+    ui_skin_picker.c
     ui_status_shade.c
+    ui_shade_skins.c
     main.c
     ui_common.c
     ui_icons.c
