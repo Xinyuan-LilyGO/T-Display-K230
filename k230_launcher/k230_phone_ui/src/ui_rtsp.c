@@ -81,6 +81,12 @@ static void rtsp_read_log_tail(char *out, size_t len)
         snprintf(out, len, "%s", "No log yet");
         return;
     }
+    /* Bound file work even if a noisy encoder has produced a large log. */
+    if(fseek(fp, 0, SEEK_END) == 0) {
+        long bytes = ftell(fp);
+        long start = bytes > 768 ? bytes - 768 : 0;
+        if(fseek(fp, start, SEEK_SET) == 0 && start > 0) (void)fgets(line, sizeof(line), fp);
+    }
     while(fgets(line, sizeof(line), fp)) {
         size_t last_len = strlen(last);
         size_t line_len;
@@ -198,6 +204,11 @@ static void rtsp_update(void)
     rtsp_make_url(url, sizeof(url));
     rtsp_read_log_tail(log_text, sizeof(log_text));
 
+    /* A successful background launch is not evidence of a live session. */
+    if(!busy && !active && strcmp(status, "Streaming") == 0) {
+        snprintf(status, sizeof(status), "%s", "Session not running");
+        rc = 1;
+    }
     if(rtsp_status_label) {
         uint32_t color = active ? 0x25C281 : (rc == 0 ? 0x9AA4AF : 0xF5A524);
         lv_label_set_text(rtsp_status_label,
