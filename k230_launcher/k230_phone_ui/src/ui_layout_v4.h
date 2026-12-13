@@ -6,6 +6,7 @@
 static inline lv_obj_t *v4_body(lv_obj_t *scr)
 {
     lv_obj_t *body = ui_page_body(scr, 144);
+    lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_style_pad_bottom(body, 20, 0);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
     lv_obj_update_layout(body);
@@ -21,6 +22,7 @@ static inline lv_obj_t *v4_card(lv_obj_t *body, int x, int y, int w, int h, cons
     lv_obj_set_style_pad_all(card, 20, 0);
     lv_obj_add_flag(card, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(card, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(card, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_style_pad_bottom(card, 20, 0);
     if(title) ui_label(card, title, &lv_font_montserrat_22, 0xF2F5F8);
     lv_obj_update_layout(card);

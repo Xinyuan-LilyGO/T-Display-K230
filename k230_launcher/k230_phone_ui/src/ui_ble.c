@@ -2750,7 +2750,7 @@ void ui_ble_create(lv_obj_t *scr)
     lv_obj_set_style_bg_color(gatt_panel, lv_color_hex(0x101418), 0);
     lv_obj_add_flag(gatt_panel, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(gatt_panel, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(gatt_panel, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_set_scrollbar_mode(gatt_panel, LV_SCROLLBAR_MODE_OFF);
 
     ble_detail_title_label = ui_label(gatt_panel, "Bluetooth device",
                                       &lv_font_montserrat_22, 0xF2F5F8);
