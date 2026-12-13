@@ -430,7 +430,7 @@ static void ethernet_update_config_ui(void)
     }
     if(eth_apply_btn) {
         lv_obj_set_pos(eth_apply_btn, 0,
-                       strcmp(config.mode, ETH_MODE_STATIC) == 0 ? 796 : 520);
+                       strcmp(config.mode, ETH_MODE_STATIC) == 0 ? 398 : 122);
         lv_obj_clear_state(eth_apply_btn, LV_STATE_DISABLED);
         if(busy) {
             lv_obj_add_state(eth_apply_btn, LV_STATE_DISABLED);
@@ -438,7 +438,7 @@ static void ethernet_update_config_ui(void)
     }
     if(eth_status_label) {
         lv_obj_align(eth_status_label, LV_ALIGN_TOP_LEFT, 0,
-                     strcmp(config.mode, ETH_MODE_STATIC) == 0 ? 868 : 592);
+                     strcmp(config.mode, ETH_MODE_STATIC) == 0 ? 470 : 194);
     }
 }
 
@@ -692,7 +692,7 @@ static lv_obj_t *ethernet_field_row(lv_obj_t *parent, int y,
     lv_obj_t *label_obj;
     lv_obj_t *value;
     lv_obj_t *edit;
-    int row_w = ui_fit_width(parent, 0, ui_inner_width());
+    int row_w = ui_safe_content_width(parent, 488);
     int value_w = row_w - 210;
 
     if(value_w < 150) {

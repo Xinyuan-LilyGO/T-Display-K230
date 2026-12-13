@@ -14996,15 +14996,16 @@ static void layout_v4_test_navigation(lv_timer_t *timer)
     (void)timer;
     FILE *fp = fopen("/tmp/k230_layout_v4_command", "r");
     if(!fp) return;
-    int index = -1, theme = -1;
-    int n = fscanf(fp, "%d %d", &index, &theme); fclose(fp);
+    int index = -1, theme = -1, rotation = -1;
+    int n = fscanf(fp, "%d %d %d", &index, &theme, &rotation); fclose(fp);
     unlink("/tmp/k230_layout_v4_command");
     static const page_id_t pages[] = {PAGE_WIFI, PAGE_RTSP, PAGE_ABOUT, PAGE_DISPLAY,
         PAGE_BATTERY, PAGE_SYSTEM, PAGE_BLE, PAGE_ETHERNET, PAGE_SENSORS,
         PAGE_WEATHER, PAGE_NOTIFICATION_SETTINGS, PAGE_AUDIO_SETTINGS,
         PAGE_HOME, PAGE_SETTINGS, PAGE_HOME_ASSISTANT};
-    if(n != 2 || index < 0 || index >= (int)(sizeof(pages)/sizeof(pages[0]))) return;
+    if(n < 2 || index < 0 || index >= (int)(sizeof(pages)/sizeof(pages[0]))) return;
     if(theme >= 0 && theme < UI_THEME_COUNT) ui_theme_apply(theme);
+    if(n == 3 && (rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270) && rotation != display_rotation_degrees) app_set_display_rotation_degrees(rotation);
     app_nav_to_settings_page(pages[index]);
     touch_trace_log("LAYOUT_V4_NAV index=%d page=%s theme=%d rotation=%d", index, page_name(pages[index]), ui_theme_current(), display_rotation_degrees);
 }

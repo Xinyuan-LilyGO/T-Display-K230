@@ -8454,14 +8454,18 @@ void ui_sensors_create(lv_obj_t *scr)
         sensor_charts[k] = lv_chart_create(card);
         lv_obj_set_pos(sensor_charts[k], 0, 114); lv_obj_set_size(sensor_charts[k], w-42, 100);
         lv_chart_set_type(sensor_charts[k], LV_CHART_TYPE_SCATTER);
+        lv_obj_set_style_radius(sensor_charts[k], 6, 0);
+        lv_obj_set_style_border_width(sensor_charts[k], 1, 0);
+        lv_obj_set_style_pad_all(sensor_charts[k], 8, 0);
+        lv_obj_set_style_line_width(sensor_charts[k], 1, LV_PART_MAIN);
         lv_obj_set_style_bg_color(sensor_charts[k], lv_color_hex(0x101418), 0);
         lv_obj_set_style_line_color(sensor_charts[k], lv_color_hex(0x25303A), LV_PART_MAIN);
         lv_obj_set_style_line_width(sensor_charts[k], 3, LV_PART_ITEMS);
         lv_obj_set_style_size(sensor_charts[k], 0, 0, LV_PART_INDICATOR);
         sensor_series[k] = lv_chart_add_series(sensor_charts[k], ui_theme_color(colors[k]), LV_CHART_AXIS_PRIMARY_Y);
-        sensor_axes[k] = v4_text(card, "", 230, &lv_font_montserrat_12, 0x9AA4AF);
+        sensor_axes[k] = v4_text(card, "", 222, &lv_font_montserrat_12, 0x9AA4AF);
     }
-    lv_obj_t *info = v4_card(body, 24, landscape ? 310 : 914, v4_width(), 178, "Sensor interfaces");
+    lv_obj_t *info = v4_card(body, 24, landscape ? 310 : 914, v4_width(), 194, "Sensor interfaces");
     sensor_status_label = v4_text(info, "--", 44, &lv_font_montserrat_18, 0x25C281);
     sensor_bus_label = v4_text(info, "--", 80, &lv_font_montserrat_16, 0x9AA4AF);
     v4_text(info, "Recent 30 minutes", 116, &lv_font_montserrat_16, 0x9AA4AF);

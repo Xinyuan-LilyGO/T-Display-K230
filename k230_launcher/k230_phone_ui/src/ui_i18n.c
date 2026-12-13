@@ -14,6 +14,10 @@ typedef struct {
 static char ui_language[8] = UI_LANG_EN;
 
 static const ui_translation_t ui_translations[] = {
+    { "networks found", "个网络", "件のネットワーク" },
+    { "No log yet", "暂无日志", "ログなし" },
+    { "DRM Rotation", "DRM 旋转", "DRM 回転" },
+    { "Link detected", "链路已连接", "リンク接続済み" },
     { "Current connection", "当前连接", "現在の接続" },
     { "Rescan", "重新扫描", "再スキャン" },
     { "Device information", "设备信息", "デバイス情報" },

@@ -981,6 +981,7 @@ static void wifi_update_page(void)
     connect_busy = wifi_connect_busy;
     snprintf(status, sizeof(status), "%s", wifi_status_text);
     pthread_mutex_unlock(&wifi_lock);
+    if(strstr(status, "networks found")) snprintf(status, sizeof(status), "%d %s", count, ui_tr("networks found"));
 
     char wifi_connected_ssid[NET_SSID_MAX] = "";
     int connected = enabled && ip_valid && wifi_wpa_status(wifi_connected_ssid, sizeof(wifi_connected_ssid));
@@ -998,12 +999,14 @@ static void wifi_update_page(void)
     }
 
     if(wifi_state_label) {
-        lv_label_set_text(wifi_state_label, enabled ? ui_tr(state) : ui_tr("Off"));
+        lv_label_set_text(wifi_state_label, enabled ? ui_tr(connected ? "Connected" : state) : ui_tr("Off"));
         lv_obj_set_style_text_color(wifi_state_label,
                                     lv_color_hex(enabled ? color : 0x9AA4AF), 0);
     }
     if(wifi_ip_label) {
-        lv_label_set_text(wifi_ip_label, enabled && ip_valid ? ip : "--");
+        char address[80];
+        snprintf(address, sizeof(address), "IPv4: %s", enabled && ip_valid ? ip : "--");
+        lv_label_set_text(wifi_ip_label, address);
     }
     if(wifi_status_label) {
         if(!enabled) {
@@ -1719,6 +1722,7 @@ void ui_wifi_create(lv_obj_t *scr)
     panel_w = lv_obj_get_width(summary);
     title = v4_text(summary, "Current connection", 0, &lv_font_montserrat_24, 0xF2F5F8);
     wifi_ssid_label = v4_text(summary, "--", 58, &lv_font_montserrat_28, 0x25C281);
+    lv_label_set_long_mode(wifi_ssid_label, LV_LABEL_LONG_SCROLL_CIRCULAR);
     pthread_mutex_lock(&wifi_lock);
     wifi_load_prefs_locked();
     enabled = wifi_enabled;

@@ -208,7 +208,7 @@ static void rtsp_update(void)
         lv_label_set_text(rtsp_url_label, url);
     }
     if(rtsp_log_label) {
-        lv_label_set_text(rtsp_log_label, log_text);
+        lv_label_set_text(rtsp_log_label, ui_tr(log_text));
     }
     if(rtsp_start_btn) {
         if(active || busy) {

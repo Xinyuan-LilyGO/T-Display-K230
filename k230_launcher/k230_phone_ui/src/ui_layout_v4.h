@@ -7,6 +7,7 @@ static inline lv_obj_t *v4_body(lv_obj_t *scr)
 {
     lv_obj_t *body = ui_page_body(scr, 144);
     lv_obj_set_style_pad_bottom(body, 20, 0);
+    lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
     lv_obj_update_layout(body);
     return body;
 }
@@ -55,6 +56,9 @@ static inline void v4_slider(lv_obj_t *slider, int width)
     lv_obj_set_style_bg_color(slider, lv_color_hex(0x25303A), LV_PART_MAIN);
     lv_obj_set_style_bg_color(slider, lv_color_hex(0x25C281), LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(slider, lv_color_hex(0xF2F5F8), LV_PART_KNOB);
+    lv_obj_set_style_pad_all(slider, 0, LV_PART_KNOB);
+    lv_obj_set_style_transform_width(slider, 0, LV_PART_KNOB);
+    lv_obj_set_style_transform_height(slider, 0, LV_PART_KNOB);
     lv_obj_set_style_width(slider, 30, LV_PART_KNOB);
     lv_obj_set_style_height(slider, 30, LV_PART_KNOB);
 }
