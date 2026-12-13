@@ -2730,7 +2730,7 @@ void ui_ble_create(lv_obj_t *scr)
         ble_device_name[i] = ui_label(ble_device_btn[i], "Unknown device",
                                       &lv_font_montserrat_18, 0xF2F5F8);
         lv_obj_set_width(ble_device_name[i], text_w);
-        lv_label_set_long_mode(ble_device_name[i], LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(ble_device_name[i], LV_LABEL_LONG_SCROLL_CIRCULAR);
         lv_obj_align(ble_device_name[i], LV_ALIGN_TOP_LEFT,
                      46 + row_inner_shift, 0);
         ui_make_click_forwarder(ble_device_name[i]);
@@ -2755,7 +2755,7 @@ void ui_ble_create(lv_obj_t *scr)
     ble_detail_title_label = ui_label(gatt_panel, "Bluetooth device",
                                       &lv_font_montserrat_22, 0xF2F5F8);
     lv_obj_set_width(ble_detail_title_label, panel_w - 158);
-    lv_label_set_long_mode(ble_detail_title_label, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(ble_detail_title_label, LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_align(ble_detail_title_label, LV_ALIGN_TOP_LEFT, 0, 0);
 
     btn = ui_command_button(gatt_panel, panel_w - 136, -6, 104, "Devices",

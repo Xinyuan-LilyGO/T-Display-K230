@@ -2539,6 +2539,8 @@ void ui_notification_settings_create(lv_obj_t *scr)
     ui_create_header(scr, "Notifications");
     lv_obj_t *page = v4_body(scr), *current;
     v4_pair(page, 40, 260, &current, &body);
+    lv_obj_set_flex_flow(current, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(current, 16, 0);
     list_x = 0; list_w = lv_obj_get_width(body) - 42;
     notification_scan_sounds();
     memset(notification_row, 0, sizeof(notification_row));
