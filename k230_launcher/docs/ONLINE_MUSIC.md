@@ -13,8 +13,9 @@ albums show a limit message and are not played as incomplete queues.
 
 The player supports album continuation, pause/resume, previous/next, synchronized
 mini-player, decoded progress and the Launcher volume/routing controls. Seeking
-requests Subsonic's transcoded MP3 stream at the selected time; availability
-and accuracy depend on the server's transcoding support. The client retries
+reopens the original stream and lets the decoder discard audio before the
+selected time. This avoids requiring server transcoding preferences, but
+seeking far into a large track may take longer to buffer. The client retries
 failed streams twice, then offers manual retry. It does not cache audio.
 
 The player reuses the Launcher status bar, themes and edge-back gesture. In

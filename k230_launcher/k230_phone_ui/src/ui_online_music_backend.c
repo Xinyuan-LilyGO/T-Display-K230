@@ -231,12 +231,15 @@ int om_stream_worker(void) {
     pid_t child=fork();if(child==0){dup2(input[0],0);dup2(progress_pipe[1],3);fcntl(3,F_SETFD,0);int null=open("/dev/null",O_WRONLY);dup2(null,2);if(null!=3)close(null);
         /* fork descriptors may alias 3, so close only unused descriptors above 3. */
         for(int fd=4;fd<1024;fd++)close(fd);
-        execl("/bin/sh","sh","-c","ffmpeg -nostdin -hide_banner -loglevel quiet -progress pipe:3 -i pipe:0 -vn -f s16le -acodec pcm_s16le -ac 2 -ar 48000 - | " OM_PCM " " OM_VOLUME " | aplay -q -D default -t raw -f S16_LE -c 2 -r 48000 -B 50000 -F 10000 -",(char *)NULL);_exit(127);}
+        char command[1024];
+        snprintf(command,sizeof(command),
+            "ffmpeg -nostdin -hide_banner -loglevel quiet -progress pipe:3 -i pipe:0 -ss %d -vn -f s16le -acodec pcm_s16le -ac 2 -ar 48000 - | " OM_PCM " " OM_VOLUME " | aplay -q -D default -t raw -f S16_LE -c 2 -r 48000 -B 50000 -F 10000 -",job.seek);
+        execl("/bin/sh","sh","-c",command,(char *)NULL);_exit(127);}
     close(input[0]);close(progress_pipe[1]);if(child<0)return 2;
     fcntl(input[1],F_SETFL,O_NONBLOCK);fcntl(progress_pipe[0],F_SETFL,O_NONBLOCK);
     pump p={.input=input[1],.progress=progress_pipe[0],.seek=job.seek};p.status.state=OM_BUFFERING;p.status.elapsed=job.seek;
     char encoded[MS_ID*3],params[MS_ID*3+96];ms_encode(job.song.id,encoded,sizeof(encoded));
-    snprintf(params,sizeof(params),"id=%s&format=mp3&maxBitRate=192&timeOffset=%d",encoded,job.seek);
+    snprintf(params,sizeof(params),"id=%s&format=raw",encoded);
     curl_global_init(CURL_GLOBAL_DEFAULT);
     /* Progress is decoded output time, never wall time during network stalls. */
     ms_error e=ms_transfer(&job.config,"stream",params,stream_write,&p,NULL,NULL,0);ms_erase(&job.config,sizeof(job.config));close(p.input);
