@@ -1394,6 +1394,8 @@ static const ui_translation_t ui_translations[] = {
     { "Wi-Fi on", "Wi-Fi 已开启", "Wi-Fi オン" },
     { "Wi-Fi off", "Wi-Fi 已关闭", "Wi-Fi オフ" },
     { "Scanning...", "扫描中...", "スキャン中..." },
+    { "Connecting Wi-Fi", "正在连接 Wi-Fi", "Wi-Fi に接続中" },
+    { "Obtaining IP address...", "正在获取 IP 地址...", "IP アドレスを取得中..." },
     { "Connecting...", "连接中...", "接続中..." },
     { "Connecting", "连接中", "接続中" },
     { "No networks", "没有网络", "ネットワークなし" },

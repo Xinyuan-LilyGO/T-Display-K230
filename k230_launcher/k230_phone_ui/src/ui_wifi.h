@@ -12,6 +12,9 @@ int ui_wifi_quick_state(int *busy);
 void ui_wifi_create(lv_obj_t *scr);
 void ui_wifi_cleanup(void);
 void ui_wifi_autoconnect_start(void);
+#if K230_PAGE_SMOKE_TEST
+void ui_wifi_test_action(int action);
+#endif
 
 #ifdef __cplusplus
 }

@@ -84,6 +84,11 @@ static lv_obj_t *wifi_state_label;
 static lv_obj_t *wifi_ip_label;
 static lv_obj_t *wifi_status_label;
 static lv_obj_t *wifi_connect_spinner;
+static lv_obj_t *wifi_connect_overlay;
+static lv_obj_t *wifi_connect_ring;
+static lv_obj_t *wifi_connect_name;
+static lv_obj_t *wifi_connect_hint;
+static char wifi_connect_ssid[NET_SSID_MAX];
 static lv_obj_t *wifi_ap_btn[NET_MAX_APS];
 static lv_obj_t *wifi_ap_type_icon[NET_MAX_APS];
 static lv_obj_t *wifi_ap_signal_icon[NET_MAX_APS];
@@ -944,6 +949,47 @@ static int wifi_wait_scan_idle(void)
     return -1;
 }
 
+/* Portrait feedback reflects the active request; no simulated progress. */
+static void wifi_connect_feedback(int busy, const char *ssid, int associated)
+{
+    if(!busy || ui_is_landscape()) {
+        if(wifi_connect_overlay) lv_obj_delete(wifi_connect_overlay);
+        wifi_connect_overlay = wifi_connect_ring = wifi_connect_name = wifi_connect_hint = NULL;
+        return;
+    }
+    if(!wifi_connect_overlay) {
+        wifi_connect_overlay = lv_obj_create(lv_layer_top());
+        ui_set_fullscreen(wifi_connect_overlay);
+        ui_theme_set_bg_fixed(wifi_connect_overlay, lv_color_hex(0x000000), 0);
+        lv_obj_set_style_bg_opa(wifi_connect_overlay, LV_OPA_50, 0);
+        lv_obj_set_style_border_width(wifi_connect_overlay, 0, 0);
+        lv_obj_set_style_pad_all(wifi_connect_overlay, 0, 0);
+        lv_obj_clear_flag(wifi_connect_overlay, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_t *card = ui_panel(wifi_connect_overlay, 0, 0, ui_screen_width() - 104, 300);
+        lv_obj_set_style_pad_all(card, 0, 0);
+        lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_center(card);
+        lv_obj_t *title = ui_label(card, "Connecting Wi-Fi", &lv_font_montserrat_26, 0xF2F5F8);
+        lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 34);
+        wifi_connect_ring = lv_spinner_create(card);
+        lv_obj_set_size(wifi_connect_ring, 68, 68);
+        lv_obj_align(wifi_connect_ring, LV_ALIGN_TOP_MID, 0, 100);
+        lv_obj_set_style_arc_width(wifi_connect_ring, 3, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(wifi_connect_ring, 3, LV_PART_INDICATOR);
+        wifi_connect_name = ui_label(card, "", &lv_font_montserrat_22, 0xF2F5F8);
+        lv_obj_set_width(wifi_connect_name, ui_screen_width() - 152);
+        lv_label_set_long_mode(wifi_connect_name, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_align(wifi_connect_name, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_align(wifi_connect_name, LV_ALIGN_TOP_MID, 0, 198);
+        wifi_connect_hint = ui_label(card, "", &lv_font_montserrat_16, 0x25C281);
+        lv_obj_align(wifi_connect_hint, LV_ALIGN_BOTTOM_MID, 0, -28);
+    }
+    lv_obj_set_style_arc_color(wifi_connect_ring, ui_theme_color(0x293440), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(wifi_connect_ring, ui_theme_color(0x25C281), LV_PART_INDICATOR);
+    lv_label_set_text(wifi_connect_name, ssid);
+    lv_label_set_text(wifi_connect_hint, ui_tr(associated ? "Obtaining IP address..." : "Connecting..."));
+}
+
 static void wifi_update_page(void)
 {
     wifi_ap_info_t aps[NET_MAX_APS];
@@ -954,6 +1000,7 @@ static void wifi_update_page(void)
     int scan_busy;
     int connect_busy;
     char status[NET_STATUS_MAX];
+    char request_ssid[NET_SSID_MAX];
     char state[96];
     char ip[64];
     int ip_valid;
@@ -979,12 +1026,15 @@ static void wifi_update_page(void)
     enabled = wifi_enabled;
     scan_busy = wifi_scan_busy;
     connect_busy = wifi_connect_busy;
+    snprintf(request_ssid, sizeof(request_ssid), "%s", wifi_connect_ssid);
     snprintf(status, sizeof(status), "%s", wifi_status_text);
     pthread_mutex_unlock(&wifi_lock);
     if(strstr(status, "networks found")) snprintf(status, sizeof(status), "%d %s", count, ui_tr("networks found"));
 
     char wifi_connected_ssid[NET_SSID_MAX] = "";
-    int connected = enabled && ip_valid && wifi_wpa_status(wifi_connected_ssid, sizeof(wifi_connected_ssid));
+    int associated = enabled && wifi_wpa_status(wifi_connected_ssid, sizeof(wifi_connected_ssid));
+    int connected = ip_valid && associated;
+    wifi_connect_feedback(enabled && connect_busy, request_ssid, associated);
     if(wifi_ssid_label) lv_label_set_text(wifi_ssid_label, connected && wifi_connected_ssid[0] ? wifi_connected_ssid : ui_tr(enabled ? "Not connected" : "Wi-Fi off"));
     if(wifi_rescan_btn) {
         if(!enabled || scan_busy || connect_busy) lv_obj_add_state(wifi_rescan_btn, LV_STATE_DISABLED);
@@ -1036,7 +1086,7 @@ static void wifi_update_page(void)
                          (scan_busy ? "scanning" :
                           (ip_valid ? "connected" : "on"))));
     if(wifi_connect_spinner) {
-        if(enabled && connect_busy) {
+        if(enabled && connect_busy && ui_is_landscape()) {
             lv_obj_clear_flag(wifi_connect_spinner, LV_OBJ_FLAG_HIDDEN);
         } else {
             lv_obj_add_flag(wifi_connect_spinner, LV_OBJ_FLAG_HIDDEN);
@@ -1404,6 +1454,7 @@ static int wifi_start_connect_request(const char *ssid, const char *password,
         return -1;
     }
     wifi_connect_busy = 1;
+    snprintf(wifi_connect_ssid, sizeof(wifi_connect_ssid), "%s", ssid);
     wifi_set_status_locked("%s to %s",
                            req->auto_connect ? "Auto connecting" : "Connecting",
                            req->ssid);
@@ -1676,6 +1727,7 @@ static void wifi_timer_cb(lv_timer_t *timer)
 
 void ui_wifi_cleanup(void)
 {
+    wifi_connect_feedback(0, "", 0);
     if(wifi_timer) {
         lv_timer_delete(wifi_timer);
         wifi_timer = NULL;
@@ -1708,17 +1760,19 @@ void ui_wifi_create(lv_obj_t *scr)
     char ip[64];
     int has_ip;
     int landscape = ui_is_landscape();
-    int panel_x = ui_page_side_margin();
-    int panel_w = ui_screen_width() - panel_x * 2;
+    int panel_w;
     int row_x = 0;
-    int list_y = 228;
-    int list_h = landscape ?
-                 ui_screen_height() - ui_page_top_y(144) - list_y - 24 : 810;
     int enabled;
 
     ui_create_header(scr, "Wi-Fi");
     body = v4_body(scr);
     v4_pair(body, 40, 300, &summary, &list);
+    if(!landscape) {
+        /* Keep the outer body fixed while the AP card owns the long list. */
+        lv_obj_set_height(list, ui_body_height(144) - lv_obj_get_y(list) - 24);
+        lv_obj_clear_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
+    }
     panel_w = lv_obj_get_width(summary);
     title = v4_text(summary, "Current connection", 0, &lv_font_montserrat_24, 0xF2F5F8);
     wifi_ssid_label = v4_text(summary, "--", 58, &lv_font_montserrat_28, 0x25C281);
@@ -1886,3 +1940,28 @@ int ui_wifi_quick_set(int enabled)
     if(enabled) ui_wifi_autoconnect_start();
     return 0;
 }
+
+#if K230_PAGE_SMOKE_TEST
+/* Fullswitch automation drives the actual AP controls and request path. */
+void ui_wifi_test_action(int action)
+{
+    if(!wifi_ap_btn[0]) return;
+    if(action == 1) lv_obj_scroll_to_view(wifi_ap_btn[wifi_ap_count > 0 ? wifi_ap_count - 1 : 0], LV_ANIM_OFF);
+    if(action == 4) {
+        /* An intentionally absent test AP exercises a real failed request
+         * without requiring or storing somebody else's credentials. */
+        (void)wifi_start_connect_request("K230-UI-TEST-NO-AP", "", 0, 0);
+        wifi_update_page();
+    }
+    if(action == 2 && wifi_rescan_btn) lv_obj_send_event(wifi_rescan_btn, LV_EVENT_CLICKED, NULL);
+    if(action == 3) {
+        char ssid[NET_SSID_MAX];
+        if(wifi_wpa_status(ssid, sizeof(ssid))) {
+            for(int i = 0; i < wifi_ap_count; i++) if(!strcmp(wifi_aps[i].ssid, ssid)) {
+                lv_obj_send_event(wifi_ap_btn[i], LV_EVENT_CLICKED, NULL);
+                break;
+            }
+        }
+    }
+}
+#endif

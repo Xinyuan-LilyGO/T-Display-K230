@@ -19,7 +19,9 @@
 #define WEATHER_ICON_KEY "weather.icon"
 #define WEATHER_UPDATED_KEY "weather.updated"
 #define WEATHER_MIN_REFRESH_US (5ULL * 60ULL * 1000000ULL)
+#ifndef WEATHER_IMAGE_DIR
 #define WEATHER_IMAGE_DIR "/root/app/k230_phone_ui/icons/weather/"
+#endif
 
 static pthread_mutex_t weather_lock = PTHREAD_MUTEX_INITIALIZER;
 static char weather_city_value[96];
@@ -84,8 +86,12 @@ static void weather_set_image(lv_obj_t *image, const char *condition)
     char path[128];
     const char *current = lv_image_get_src(image);
 
-    int size = lv_obj_get_style_width(image, LV_PART_MAIN);
-    if(size > 112) size = 384;
+    int width = lv_obj_get_style_width(image, LV_PART_MAIN);
+    /* Only these canvases are packaged. The portrait summary requests 80px,
+     * so load the 112px original and scale it instead of opening a missing
+     * 80px path (which LVGL renders as its white error placeholder). */
+    int size = width <= 26 ? 26 : width <= 56 ? 56 : width <= 112 ? 112 : 384;
+    if(width <= 112) lv_image_set_scale(image, width * LV_SCALE_NONE / size);
     snprintf(path, sizeof(path), WEATHER_IMAGE_DIR "weather-icons/%d/%s.png",
              size, condition);
     if(!current || strcmp(current, path) != 0) {

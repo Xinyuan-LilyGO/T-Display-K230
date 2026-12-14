@@ -4,6 +4,7 @@
 #include "ui_christmas.h"
 #include "ui_iphone_glass.h"
 #include "ui_retro_theme.h"
+#include "ui_minecraft.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -546,13 +547,15 @@ void ui_icons_apply_theme(void)
                 lv_obj_center(entry->outline);
             }
             {
-                if(entry->glyph && entry->monochrome_glyph) {
+                if(entry->glyph && (entry->monochrome_glyph || (theme == UI_THEME_MINECRAFT && !ui_is_landscape()))) {
                     lv_obj_set_style_image_recolor(entry->glyph,
                         lv_color_hex(theme == UI_THEME_CHRISTMAS ?
                             ui_christmas_ink(christmas_index(entry->semantic_index, entry->settings_row)) :
                             ui_icon_semantic_color(entry->semantic_index)), 0);
                     lv_obj_set_style_image_recolor_opa(entry->glyph,
                                                        LV_OPA_COVER, 0);
+                } else if(entry->glyph) {
+                    lv_obj_set_style_image_recolor_opa(entry->glyph, LV_OPA_TRANSP, 0);
                 }
                 if(entry->arrow) {
                     lv_obj_set_style_text_color(entry->arrow,
@@ -684,7 +687,7 @@ lv_obj_t *ui_create_page_icon(lv_obj_t *parent, page_id_t page,
 
         lv_image_set_src(img, path);
         lv_image_set_scale(img, scale > 0 ? scale : 1);
-        if(monochrome) {
+        if(monochrome || (ui_theme_current() == UI_THEME_MINECRAFT && !ui_is_landscape())) {
             lv_obj_set_style_image_recolor(img, lv_color_hex(fallback_color), 0);
             lv_obj_set_style_image_recolor_opa(img, LV_OPA_COVER, 0);
         }
@@ -698,6 +701,14 @@ lv_obj_t *ui_create_page_icon(lv_obj_t *parent, page_id_t page,
 
     lv_obj_t *icon = ui_label(parent, fallback_symbol ? fallback_symbol : "",
                               fallback_font, fallback_color);
+    if(!ui_is_landscape()) {
+        /* Font symbols need the same raw Minecraft ink as image masks;
+         * the generic text palette would map this light ink to parchment text. */
+        ui_minecraft_grid_label(icon);
+        lv_obj_set_local_style_prop(icon, LV_STYLE_TEXT_COLOR,
+            (lv_style_value_t){.color = lv_color_hex(ui_minecraft_ink(
+                entry ? entry->semantic_index : (int)page))}, LV_STATE_USER_4);
+    }
     lv_obj_center(icon);
     ui_make_click_forwarder(icon);
     icon_box_bind_content(parent, NULL,

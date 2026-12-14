@@ -368,6 +368,7 @@ static lv_obj_t *home_summary_weather_city;
 static lv_obj_t *home_summary_battery_icon;
 static lv_obj_t *home_summary_battery_tip;
 static int home_summary_battery_track_width;
+static int home_summary_portrait;
 static lv_obj_t *home_apps_scroll;
 static uint64_t home_telemetry_last_us;
 static lv_timer_t *home_telemetry_timer;
@@ -6591,12 +6592,12 @@ static lv_obj_t *icon_tile(lv_obj_t *parent, const app_item_t *item,
 {
     lv_obj_t *tile = lv_obj_create(parent);
     int wide_tile = h >= 116;
-    int icon_size = wide_tile ? 92 : 58;
+    int icon_size = !display_orientation_is_landscape() ? 84 : (wide_tile ? 92 : 58);
     int glyph_size = item->page == PAGE_QR_SCANNER ?
                      icon_size * 80 / 100 : icon_size * 128 / 100;
-    int icon_y = wide_tile ? 8 : 4;
-    int name_y = icon_y + icon_size + (wide_tile ? 10 : 8);
-    int name_h = h - name_y - 8;
+    int icon_y = !display_orientation_is_landscape() ? 16 : (wide_tile ? 8 : 4);
+    int name_y = !display_orientation_is_landscape() ? 102 : icon_y + icon_size + (wide_tile ? 10 : 8);
+    int name_h = h - name_y - (display_orientation_is_landscape() ? 8 : 0);
 
     if(name_h < 24) {
         name_h = 24;
@@ -6608,6 +6609,7 @@ static lv_obj_t *icon_tile(lv_obj_t *parent, const app_item_t *item,
     lv_obj_set_size(tile, w, h);
     lv_obj_set_style_bg_opa(tile, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(tile, 0, 0);
+    if(!display_orientation_is_landscape()) lv_obj_set_style_pad_all(tile, 0, 0);
     lv_obj_set_style_shadow_width(tile, 0, 0);
     lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(tile, LV_OBJ_FLAG_CLICKABLE);
@@ -6731,6 +6733,7 @@ static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
     int track_y = compact ? 55 : h - 44;
     int ip_y = compact ? 64 : h - 30;
 
+    home_summary_portrait = 0;
     home_summary_battery_label = NULL;
     home_summary_ip_label = NULL;
     home_summary_battery_fill = NULL;
@@ -6917,7 +6920,10 @@ static void home_summary_refresh(void)
         lv_obj_set_style_bg_color(home_summary_battery_tip, lv_color_hex(color), 0);
     }
     if(home_summary_ip_label && lv_obj_is_valid(home_summary_ip_label)) {
-        lv_label_set_text(home_summary_ip_label, ip);
+        if(home_summary_portrait)
+            lv_label_set_text_fmt(home_summary_ip_label, "IP ADDRESS  %s", ip);
+        else
+            lv_label_set_text(home_summary_ip_label, ip);
     }
 }
 
@@ -6939,6 +6945,7 @@ static void create_home(lv_obj_t *scr)
     home_power_draw_badge = NULL;
     home_eth_badge = NULL;
     home_eth_badge_text_label = NULL;
+    home_summary_portrait = 0;
     home_summary_battery_label = NULL;
     home_summary_ip_label = NULL;
     home_summary_battery_fill = NULL;
@@ -7071,75 +7078,78 @@ static void create_home(lv_obj_t *scr)
         return;
     }
 
+    top += 24;
     {
-        int dash_w = ui_fit_width(scr, margin, 520);
-        int dash_h = 160;
-        int apps_y = top + dash_h + 16;
+        int dash_w = logical_w - margin * 2;
+        int dash_h = 156;
+        int apps_y = top + dash_h + 8;
         int apps_h = logical_h - apps_y - margin;
-        int tile_w = (logical_w - margin * 2 - 3 * 12) / 4;
+        int tile_w = (dash_w - 2 * 12) / 3;
         lv_obj_t *dash = panel(scr, margin, top, dash_w, dash_h);
-        ui_christmas_dashboard(dash);
-        ui_retro_theme_dashboard(dash);
-        ui_iphone_glass_surface(dash, 0);
-
         lv_obj_set_style_bg_color(dash, lv_color_hex(0x171F28), 0);
         lv_obj_set_style_border_color(dash, lv_color_hex(0x293440), 0);
         lv_obj_set_style_shadow_width(dash, 0, 0);
         lv_obj_set_style_pad_all(dash, 0, 0);
         lv_obj_set_style_radius(dash, 8, 0);
         lv_obj_clear_flag(dash, LV_OBJ_FLAG_SCROLLABLE);
-
+        ui_christmas_dashboard(dash);
+        ui_retro_theme_dashboard(dash);
+        ui_iphone_glass_surface(dash, 0);
         home_time_label = NULL;
+        home_summary_portrait = 1;
+        home_summary_battery_icon = home_summary_battery_tip = NULL;
 
         lv_obj_t *kicker = label(dash, "T-DISPLAY-K230",
-                                 &lv_font_montserrat_12, 0x9AA4AF);
-        lv_obj_align(kicker, LV_ALIGN_TOP_LEFT, 18, 10);
+                                 &lv_font_montserrat_14, 0x25C281);
+        lv_obj_align(kicker, LV_ALIGN_TOP_LEFT, 22, 28);
+        lv_obj_t *name = label(dash, "K230", &lv_font_montserrat_36, 0xF2F5F8);
+        lv_obj_align(name, LV_ALIGN_TOP_LEFT, 22, 50);
 
-        lv_obj_t *name = label(dash, "K230", &lv_font_montserrat_28,
-                               0xF2F5F8);
-        lv_obj_align(name, LV_ALIGN_TOP_LEFT, 18, 32);
-
-        date_label = label(dash, "--", &lv_font_montserrat_14, 0x9AA4AF);
-        lv_obj_set_width(date_label, 245);
-        lv_label_set_long_mode(date_label, LV_LABEL_LONG_DOT);
-        lv_obj_align(date_label, LV_ALIGN_TOP_LEFT, 18, 82);
-
-        home_summary_create(dash, dash_w - 204, 16, 188, 104, 1);
-        home_summary_weather_icon = ui_weather_icon_create(dash, 26);
-        lv_obj_align(home_summary_weather_icon, LV_ALIGN_TOP_LEFT, 18, 108);
-        home_summary_weather_temperature = label(dash, "--", &lv_font_montserrat_24,
-                                                 0xF2F5F8);
-        lv_obj_align(home_summary_weather_temperature, LV_ALIGN_TOP_LEFT, 52, 105);
-        home_summary_weather_city = label(dash, "", &lv_font_montserrat_16,
-                                          0x9AA4AF);
-        lv_obj_set_width(home_summary_weather_city, dash_w - 220);
+        home_summary_weather_icon = ui_weather_icon_create(dash, 80);
+        lv_obj_set_pos(home_summary_weather_icon, dash_w * 40 / 100, 17);
+        home_summary_weather_temperature = label(dash, "--", &lv_font_montserrat_32, 0xF2F5F8);
+        lv_obj_set_pos(home_summary_weather_temperature, dash_w * 58 / 100, 27);
+        home_summary_weather_city = label(dash, "", &lv_font_montserrat_16, 0x25C281);
+        lv_obj_set_pos(home_summary_weather_city, dash_w * 58 / 100, 70);
+        lv_obj_set_width(home_summary_weather_city, dash_w * 42 / 100 - 22);
+        lv_obj_set_height(home_summary_weather_city, lv_obj_get_style_text_font(home_summary_weather_city, 0)->line_height);
         lv_label_set_long_mode(home_summary_weather_city, LV_LABEL_LONG_DOT);
-        lv_obj_align(home_summary_weather_city, LV_ALIGN_TOP_LEFT, 18, 135);
-        lv_obj_set_style_translate_y(home_summary_weather_icon, -6, LV_STATE_USER_3);
-        lv_obj_set_style_translate_y(home_summary_weather_temperature, -6, LV_STATE_USER_3);
-        lv_obj_set_style_translate_y(home_summary_weather_city, -8, LV_STATE_USER_3);
-        ui_retro_theme_state(home_summary_weather_icon);
-        ui_retro_theme_state(home_summary_weather_temperature);
-        ui_retro_theme_state(home_summary_weather_city);
 
+        /* Reserve separate columns: long localized dates cannot cover the IP. */
+        date_label = label(dash, "--", &lv_font_montserrat_18, 0xF2F5F8);
+        lv_obj_set_width(date_label, dash_w * 39 / 100 - 22);
+        lv_obj_set_height(date_label, lv_obj_get_style_text_font(date_label, 0)->line_height);
+        lv_label_set_long_mode(date_label, LV_LABEL_LONG_DOT);
+        lv_obj_align(date_label, LV_ALIGN_TOP_LEFT, 22, 112);
+        home_summary_ip_label = label(dash, "IP ADDRESS  --", &lv_font_montserrat_18, 0xF2F5F8);
+        lv_obj_set_width(home_summary_ip_label, dash_w * 61 / 100 - 30);
+        lv_obj_set_height(home_summary_ip_label, lv_obj_get_style_text_font(home_summary_ip_label, 0)->line_height);
+        lv_label_set_long_mode(home_summary_ip_label, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_align(home_summary_ip_label, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_align(home_summary_ip_label, LV_ALIGN_TOP_RIGHT, -22, 112);
         home_summary_refresh();
-        ui_weather_bind_summary(home_summary_weather_icon,
-                                home_summary_weather_temperature,
-                                home_summary_weather_city);
+        ui_weather_bind_summary(home_summary_weather_icon, home_summary_weather_temperature, home_summary_weather_city);
 
-        lv_obj_t *apps = scroll_region(scr, margin, apps_y,
-                                       logical_w - margin * 2, apps_h);
+        lv_obj_t *apps = scroll_region(scr, margin, apps_y, dash_w, apps_h);
         lv_obj_set_style_bg_color(apps, lv_color_hex(0x0B0F14), 0);
         lv_obj_set_style_bg_opa(apps, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(apps, 8, 0);
-        ui_iphone_glass_surface(apps, 0);
-        create_home_app_grid(apps, 4, tile_w, 106, 12, 6);
+        lv_obj_set_style_pad_all(apps, 0, 0);
+        ui_christmas_grid(apps);
+        ui_retro_theme_grid(apps);
+        ui_iphone_glass_grid(apps);
+        /* Seven complete rows fill the native portrait viewport. Row eight
+         * starts beyond the clip, including the glass icon's shadow. */
+        int tile_h = 132;
+        int gap_y = (apps_h - tile_h * 7) / 6;
+        if(gap_y < 0) gap_y = 0;
+        create_home_app_grid(apps, 3, tile_w, tile_h, 12, gap_y);
         home_apply_scroll_restore(apps);
     }
 
     update_time_labels(NULL);
     if(date_label) {
-        lv_obj_set_style_text_font(date_label, &lv_font_montserrat_14, LV_STATE_USER_3);
+        lv_obj_set_style_text_font(date_label, &lv_font_montserrat_18, LV_STATE_USER_3);
         ui_retro_theme_state(date_label);
     }
     home_telemetry_timer = lv_timer_create(home_telemetry_timer_cb, 3000, NULL);
@@ -13602,6 +13612,7 @@ static void cleanup_page_state(void)
     home_power_draw_badge = NULL;
     home_eth_badge = NULL;
     home_eth_badge_text_label = NULL;
+    home_summary_portrait = 0;
     home_summary_battery_label = NULL;
     home_summary_ip_label = NULL;
     home_summary_battery_fill = NULL;
@@ -15024,17 +15035,41 @@ static void layout_v4_test_navigation(lv_timer_t *timer)
     (void)timer;
     FILE *fp = fopen("/tmp/k230_layout_v4_command", "r");
     if(!fp) return;
-    int index = -1, theme = -1, rotation = -1;
-    int n = fscanf(fp, "%d %d %d", &index, &theme, &rotation); fclose(fp);
+    int index = -1, theme = -1, rotation = -1, action = 0, language = -1;
+    int n = fscanf(fp, "%d %d %d %d %d", &index, &theme, &rotation, &action, &language); fclose(fp);
     unlink("/tmp/k230_layout_v4_command");
     static const page_id_t pages[] = {PAGE_WIFI, PAGE_RTSP, PAGE_ABOUT, PAGE_DISPLAY,
         PAGE_BATTERY, PAGE_SYSTEM, PAGE_BLE, PAGE_ETHERNET, PAGE_SENSORS,
         PAGE_WEATHER, PAGE_NOTIFICATION_SETTINGS, PAGE_AUDIO_SETTINGS,
         PAGE_HOME, PAGE_SETTINGS, PAGE_HOME_ASSISTANT, PAGE_ONLINE_MUSIC};
     if(n < 2 || index < 0 || index >= (int)(sizeof(pages)/sizeof(pages[0]))) return;
+    if(n >= 5 && language >= 0 && language < 3) {
+        static const char *languages[] = {"zh", "en", "ja"};
+        ui_i18n_set_language(languages[language]);
+    }
     if(theme >= 0 && theme < UI_THEME_COUNT) ui_theme_apply(theme);
-    if(n == 3 && (rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270) && rotation != display_rotation_degrees) app_set_display_rotation_degrees(rotation);
-    app_nav_to_settings_page(pages[index]);
+    if(n >= 3 && (rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270) && rotation != display_rotation_degrees) app_set_display_rotation_degrees(rotation);
+    if(action == 0 || !app_current_page_is(pages[index])) app_nav_to_settings_page(pages[index]);
+    if(index == 0 && action) ui_wifi_test_action(action);
+    if(index == 12 && home_apps_scroll) {
+        if(action == 1) lv_obj_scroll_to_y(home_apps_scroll, 0, LV_ANIM_OFF);
+        if(action == 2) lv_obj_scroll_by(home_apps_scroll, 0, -display_logical_height() / 2, LV_ANIM_OFF);
+        if(action == 3) {
+            lv_area_t grid;
+            int visible = 0, partial = 0;
+            lv_obj_update_layout(home_apps_scroll);
+            lv_obj_get_coords(home_apps_scroll, &grid);
+            for(uint32_t i = 0; i < lv_obj_get_child_count(home_apps_scroll); i++) {
+                lv_area_t tile;
+                lv_obj_get_coords(lv_obj_get_child(home_apps_scroll, i), &tile);
+                if(tile.y1 >= grid.y1 && tile.y2 <= grid.y2) visible++;
+                else if(tile.y1 <= grid.y2 && tile.y2 >= grid.y1) partial++;
+            }
+            touch_trace_log("PORTRAIT_HOME_CHECK visible=%d partial=%d rotation=%d theme=%d",
+                            visible, partial, display_rotation_degrees, ui_theme_current());
+        }
+    }
+    app_note_user_activity();
     touch_trace_log("LAYOUT_V4_NAV index=%d page=%s theme=%d rotation=%d", index, page_name(pages[index]), ui_theme_current(), display_rotation_degrees);
 }
 
