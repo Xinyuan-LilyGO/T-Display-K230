@@ -4,14 +4,39 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-#define UI_THEME_BUILTIN_COUNT 5
-#define UI_THEME_CUSTOM 5
-#define UI_THEME_COUNT 6
+#define UI_THEME_CHRISTMAS 5
+#define UI_THEME_IPHONE_GLASS 6
+#define UI_THEME_LIQUID_GLASS 7
+#define UI_THEME_MARIO 8
+#define UI_THEME_EVA 9
+#define UI_THEME_MINECRAFT 10
+#define UI_THEME_BUILTIN_COUNT 11
+#define UI_THEME_CUSTOM 11
+#define UI_THEME_COUNT 12
+/* Home Assistant roles use the approved panel palette and tracked live updates. */
+#define UI_THEME_HA_BG      0x0B1015
+#define UI_THEME_HA_BAR     0x0C1116
+#define UI_THEME_HA_BAR_INK 0xC1CDDA
+#define UI_THEME_HA_SURFACE 0x151C23
+#define UI_THEME_HA_EDGE    0x26313B
+#define UI_THEME_HA_INK     0xF1F4F7
+#define UI_THEME_HA_MUTED   0x99A3AE
+#define UI_THEME_HA_ACCENT  0x26C180
+#define UI_THEME_HA_ON      0x203C33
+#define UI_THEME_HA_DANGER  0xEE4C59
 void ui_theme_init(void);
 int ui_theme_index(const char *id);
 const char *ui_theme_id(int index);
 const char *ui_theme_name(int index);
 int ui_theme_current(void);
+/* LVGL-thread-only synchronous rendering scope. No theme apply, style walk,
+ * hook, or preference write. Nesting restores the caller's rendering scope. */
+int ui_theme_render_begin(int index);
+void ui_theme_render_end(int previous);
+/* Register before theme draw callbacks; confines their palette to this object. */
+void ui_theme_set_render_scope(lv_obj_t *obj, int index);
+/* Independently load the custom palette used by rendering scopes. */
+void ui_theme_render_load_custom(void);
 /* Call from the LVGL thread. Returns 0 when the theme was applied; the
  * caller is responsible for persisting the theme id afterwards. */
 int ui_theme_apply(int index);

@@ -322,5 +322,11 @@
     "mdi": "hand-peace",
     "color": "#EF4D5A",
     "runtime": "rps.png"
+  },
+  {
+    "file": "home_assistant.svg",
+    "mdi": "home-assistant",
+    "color": "#38BDF8",
+    "runtime": "home_assistant.png"
   }
 ]

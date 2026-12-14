@@ -1,3 +1,4 @@
+#include "ui_layout_v4.h"
 #include "ui_rtsp.h"
 
 #include "ui_common.h"
@@ -79,6 +80,12 @@ static void rtsp_read_log_tail(char *out, size_t len)
     if(!fp) {
         snprintf(out, len, "%s", "No log yet");
         return;
+    }
+    /* Bound file work even if a noisy encoder has produced a large log. */
+    if(fseek(fp, 0, SEEK_END) == 0) {
+        long bytes = ftell(fp);
+        long start = bytes > 768 ? bytes - 768 : 0;
+        if(fseek(fp, start, SEEK_SET) == 0 && start > 0) (void)fgets(line, sizeof(line), fp);
     }
     while(fgets(line, sizeof(line), fp)) {
         size_t last_len = strlen(last);
@@ -197,6 +204,11 @@ static void rtsp_update(void)
     rtsp_make_url(url, sizeof(url));
     rtsp_read_log_tail(log_text, sizeof(log_text));
 
+    /* A successful background launch is not evidence of a live session. */
+    if(!busy && !active && strcmp(status, "Streaming") == 0) {
+        snprintf(status, sizeof(status), "%s", "Session not running");
+        rc = 1;
+    }
     if(rtsp_status_label) {
         uint32_t color = active ? 0x25C281 : (rc == 0 ? 0x9AA4AF : 0xF5A524);
         lv_label_set_text(rtsp_status_label,
@@ -207,7 +219,7 @@ static void rtsp_update(void)
         lv_label_set_text(rtsp_url_label, url);
     }
     if(rtsp_log_label) {
-        lv_label_set_text(rtsp_log_label, log_text);
+        lv_label_set_text(rtsp_log_label, ui_tr(log_text));
     }
     if(rtsp_start_btn) {
         if(active || busy) {
@@ -233,65 +245,21 @@ static void rtsp_timer_cb(lv_timer_t *timer)
 
 void ui_rtsp_create(lv_obj_t *scr)
 {
-    lv_obj_t *body;
-    lv_obj_t *panel;
-    lv_obj_t *title;
-    lv_obj_t *hint;
-    int x = ui_page_panel_x();
-    int w = ui_page_panel_width();
-    int body_y = ui_page_top_y(144);
-    int landscape = ui_is_landscape();
-    int actions_y = landscape ? 174 : 244;
-    int log_y = landscape ? 254 : 364;
-    int button_w = landscape ? 180 : 232;
-
+    lv_obj_t *body, *panel, *log;
     ui_create_header(scr, "RTSP");
-
-    body = ui_page_body(scr, 144);
-    panel = ui_panel(body, x, 18, w, ui_body_height(body_y) - 42);
-    lv_obj_set_style_bg_color(panel, lv_color_hex(0x101418), 0);
-    ui_make_scrollable(panel, 48);
-
-    title = ui_label(panel, "Camera RTSP stream", &lv_font_montserrat_24,
-                     0xF2F5F8);
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
-
-    rtsp_status_label = ui_label(panel, "Ready", &lv_font_montserrat_20,
-                                 0x9AA4AF);
-    lv_obj_set_width(rtsp_status_label, w - 32);
-    lv_label_set_long_mode(rtsp_status_label, LV_LABEL_LONG_DOT);
-    lv_obj_align(rtsp_status_label, LV_ALIGN_TOP_LEFT, 0, 46);
-
-    hint = ui_label(panel, "Open this URL on a PC player.",
-                    &lv_font_montserrat_16, 0x9AA4AF);
-    lv_obj_set_width(hint, w - 32);
-    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
-    lv_obj_align(hint, LV_ALIGN_TOP_LEFT, 0, 86);
-
-    rtsp_url_label = ui_label(panel, "--", &lv_font_montserrat_20, 0x3DA5FF);
-    lv_obj_set_width(rtsp_url_label, w - 32);
-    lv_label_set_long_mode(rtsp_url_label, LV_LABEL_LONG_DOT);
-    lv_obj_align(rtsp_url_label, LV_ALIGN_TOP_LEFT, 0, 124);
-
-    rtsp_start_btn = ui_command_button(panel, 0, actions_y, button_w,
-                                       "Start stream", 0x25C281);
-    lv_obj_add_event_cb(rtsp_start_btn, rtsp_start_event_cb,
-                        LV_EVENT_CLICKED, NULL);
-
-    rtsp_stop_btn = ui_command_button(panel, button_w + 24, actions_y,
-                                      button_w, "Stop stream", 0xEF4D5A);
-    lv_obj_add_event_cb(rtsp_stop_btn, rtsp_stop_event_cb,
-                        LV_EVENT_CLICKED, NULL);
-
-    hint = ui_label(panel, "RTSP log", &lv_font_montserrat_18, 0xF2F5F8);
-    lv_obj_align(hint, LV_ALIGN_TOP_LEFT, 0, log_y);
-
-    rtsp_log_label = ui_label(panel, "No log yet", &lv_font_montserrat_14,
-                              0x9AA4AF);
-    lv_obj_set_width(rtsp_log_label, w - 32);
-    lv_label_set_long_mode(rtsp_log_label, LV_LABEL_LONG_WRAP);
-    lv_obj_align(rtsp_log_label, LV_ALIGN_TOP_LEFT, 0, log_y + 34);
-
+    body = v4_body(scr);
+    v4_pair(body, 40, 330, &panel, &log);
+    v4_text(panel, "Camera RTSP stream", 0, &lv_font_montserrat_24, 0xF2F5F8);
+    rtsp_status_label = v4_text(panel, "Ready", 48, &lv_font_montserrat_20, 0x25C281);
+    v4_text(panel, "Open this URL on a PC player.", 90, &lv_font_montserrat_16, 0x9AA4AF);
+    rtsp_url_label = v4_text(panel, "--", 138, &lv_font_montserrat_22, 0x3DA5FF);
+    int bw = (lv_obj_get_width(panel) - 56) / 2;
+    rtsp_start_btn = ui_command_button(panel, 0, 228, bw, "Start stream", 0x25C281);
+    lv_obj_add_event_cb(rtsp_start_btn, rtsp_start_event_cb, LV_EVENT_CLICKED, NULL);
+    rtsp_stop_btn = ui_command_button(panel, bw + 14, 228, bw, "Stop stream", 0xEF4D5A);
+    lv_obj_add_event_cb(rtsp_stop_btn, rtsp_stop_event_cb, LV_EVENT_CLICKED, NULL);
+    v4_text(log, "RTSP log", 0, &lv_font_montserrat_22, 0xF2F5F8);
+    rtsp_log_label = v4_text(log, "No log yet", 48, &lv_font_montserrat_14, 0x9AA4AF);
     rtsp_timer = lv_timer_create(rtsp_timer_cb, 1000, NULL);
     rtsp_update();
 }

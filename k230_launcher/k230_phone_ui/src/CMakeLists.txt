@@ -212,10 +212,16 @@ set(RADIOLIB_REQUIRED_SOURCES
 )
 
 set(K230_PHONE_UI_SOURCES
+    ui_retro_theme.c
+    ui_minecraft.c
+    ui_iphone_glass.c
+    ui_christmas.c
     ui_theme.c
     ui_theme_config.c
     ui_status_model.c
+    ui_skin_picker.c
     ui_status_shade.c
+    ui_shade_skins.c
     main.c
     ui_common.c
     ui_icons.c
@@ -251,10 +257,17 @@ set(K230_PHONE_UI_SOURCES
     ui_rtsp.c
     ui_video_player.c
     ui_audio.c
+    ui_music_assets.c
+    ui_online_music.c
+    ui_online_music_backend.c
+    music_subsonic.c
     ui_mic_spectrum.c
     ui_usb_storage.c
     ui_meshtastic.c
     ui_xiaozhi.c
+    ui_home_assistant.c
+    ui_ha_assets.c
+    ui_ha_backend.c
     ui_picoclaw.c
     ui_qr_scanner.c
     adsb_decoder.cpp
@@ -278,6 +291,22 @@ if(FACE_DETECT_SRC_DIR AND EXISTS ${FACE_DETECT_SRC_DIR}/face_detection.cc)
         ${FACE_DETECT_SRC_DIR}/face_detection.cc
         ${FACE_DETECT_SRC_DIR}/utils.cc
     )
+endif()
+
+# HA core is supplied by the integration branch. The default remains offline;
+# demo fixtures must be explicitly enabled and never contact a real server.
+option(K230_HA_MOCK "Enable the Home Assistant demo backend" OFF)
+set(K230_HA_CORE_DIR "" CACHE PATH "Directory containing ha_client.h and ha_client.c")
+if(NOT K230_HA_MOCK AND NOT K230_HA_CORE_DIR AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ha_client.c")
+    set(K230_HA_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+if(K230_HA_MOCK AND K230_HA_CORE_DIR)
+    message(FATAL_ERROR "Choose either HA core or mock")
+endif()
+if(K230_HA_MOCK)
+    list(APPEND K230_PHONE_UI_SOURCES ui_ha_mock.c)
+elseif(K230_HA_CORE_DIR)
+    list(APPEND K230_PHONE_UI_SOURCES "${K230_HA_CORE_DIR}/ha_client.c")
 endif()
 
 add_executable(k230_phone_ui ${K230_PHONE_UI_SOURCES})
@@ -361,6 +390,14 @@ add_executable(drm_motion_probe_rgb565 drm_motion_probe.c)
 add_executable(lvgl_scroll_probe lvgl_scroll_probe.c)
 
 foreach(ui_target k230_phone_ui k230_phone_ui_fullswitch_test)
+if(K230_HA_MOCK)
+    target_compile_definitions(${ui_target} PRIVATE K230_HA_ENABLED=1 K230_HA_MOCK=1)
+elseif(K230_HA_CORE_DIR)
+    target_compile_definitions(${ui_target} PRIVATE K230_HA_ENABLED=1)
+    target_include_directories(${ui_target} PRIVATE "${K230_HA_CORE_DIR}")
+    target_link_libraries(${ui_target} PRIVATE curl cjson)
+endif()
+
 target_include_directories(${ui_target} PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}/generated
     ${CMAKE_SYSROOT}/usr/include
@@ -483,6 +520,7 @@ target_compile_definitions(k230_phone_ui_fullswitch_test PRIVATE
 )
 
 foreach(ui_target k230_phone_ui k230_phone_ui_fullswitch_test)
+
 target_link_directories(${ui_target} PRIVATE
     ${CMAKE_SYSROOT}/usr/lib
 )
@@ -500,6 +538,9 @@ target_link_libraries(${ui_target} PRIVATE
     avcodec
     avutil
     swscale
+    curl
+    cjson
+    crypto
     jpeg
     png
     z

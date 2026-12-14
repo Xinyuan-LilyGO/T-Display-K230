@@ -122,7 +122,9 @@ typedef enum {
     PAGE_STORAGE_EXPAND,
     PAGE_QR_SCANNER,
     PAGE_GAMEBOY,
+    PAGE_HOME_ASSISTANT,
     PAGE_WEATHER,
+    PAGE_ONLINE_MUSIC,
 } page_id_t;
 
 void app_nav_to_page(page_id_t page);
@@ -143,7 +145,10 @@ int app_display_rotation_degrees(void);
 void app_set_display_rotation_degrees(int degrees);
 int app_get_backlight_state(int *value, int *max_value);
 void app_set_backlight_value(int percent);
+/* Temporarily lift the shared launcher status bar above the shade. LVGL thread. */
 void app_set_status_bar_shade_overlay(int active);
+/* Preview shared status chrome only; -1 restores the committed theme. */
+void app_preview_status_bar_theme(int index);
 /* Battery SoC from the status-bar probe cache: safe to call on the LVGL
  * thread, never performs I2C. */
 int app_get_battery_soc_cached(int *soc);

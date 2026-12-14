@@ -1,6 +1,8 @@
+#include "ui_layout_v4.h"
 #include "ui_theme.h"
 
 #include "ui_audio.h"
+#include "ui_online_music_backend.h"
 
 #include "ui_hardware.h"
 #include "ui_i18n.h"
@@ -54,6 +56,8 @@
 #define AUDIO_ICON_REC "REC"
 #define AUDIO_ICON_STOP "STOP"
 #define AUDIO_MAX_NOTIFICATIONS 32
+#define AUDIO_NOTIFICATION_NAME_MAX 256
+#define AUDIO_NOTIFICATION_PATH_MAX 512
 
 typedef struct {
     char path[AUDIO_PATH_MAX];
@@ -99,9 +103,14 @@ static char custom_stream_url[AUDIO_PATH_MAX];
 static audio_track_t recordings[AUDIO_MAX_RECORDINGS];
 static int recording_count;
 static int selected_recording = -1;
-static audio_track_t notification_sounds[AUDIO_MAX_NOTIFICATIONS];
+typedef struct {
+    char path[AUDIO_NOTIFICATION_PATH_MAX];
+    char title[AUDIO_NOTIFICATION_NAME_MAX];
+    char meta[AUDIO_META_MAX];
+} audio_notification_t;
+static audio_notification_t notification_sounds[AUDIO_MAX_NOTIFICATIONS];
 static int notification_sound_count;
-static char notification_selected[AUDIO_TITLE_MAX];
+static char notification_selected[AUDIO_NOTIFICATION_NAME_MAX];
 static pid_t notification_pid = -1;
 static char current_record_path[AUDIO_PATH_MAX];
 static pid_t recorder_pid = -1;
@@ -972,7 +981,7 @@ static void audio_scan_tracks(void)
 
 static int notification_name_valid(const char *name)
 {
-    if(!name || !name[0] || strchr(name, '/') || strstr(name, "..")) {
+    if(!name || !name[0] || strlen(name) >= AUDIO_NOTIFICATION_NAME_MAX || strchr(name, '/') || strstr(name, "..")) {
         return 0;
     }
     return audio_supported_file(name);
@@ -981,6 +990,12 @@ static int notification_name_valid(const char *name)
 static void notification_make_path(const char *name, char *path, size_t len)
 {
     snprintf(path, len, "%s/%s", AUDIO_NOTIFICATION_DIR, name ? name : "");
+}
+
+static int notification_track_compare(const void *a, const void *b)
+{
+    const audio_notification_t *left = a, *right = b;
+    return strcasecmp(left->title, right->title);
 }
 
 static void notification_scan_sounds(void)
@@ -998,9 +1013,9 @@ static void notification_scan_sounds(void)
 
     while((entry = readdir(dp)) != NULL &&
           notification_sound_count < AUDIO_MAX_NOTIFICATIONS) {
-        char path[AUDIO_PATH_MAX];
+        char path[AUDIO_NOTIFICATION_PATH_MAX];
         struct stat st;
-        audio_track_t *item;
+        audio_notification_t *item;
 
         if(strcmp(entry->d_name, ".") == 0 ||
            strcmp(entry->d_name, "..") == 0 ||
@@ -1024,7 +1039,7 @@ static void notification_scan_sounds(void)
     closedir(dp);
     if(notification_sound_count > 1) {
         qsort(notification_sounds, (size_t)notification_sound_count,
-              sizeof(notification_sounds[0]), audio_track_compare);
+              sizeof(notification_sounds[0]), notification_track_compare);
     }
 }
 
@@ -1053,7 +1068,7 @@ static int notification_default_index(void)
 
 static int notification_load_selected(char *name, size_t len)
 {
-    char value[AUDIO_TITLE_MAX];
+    char value[AUDIO_NOTIFICATION_NAME_MAX];
     int idx;
 
     if(!name || len == 0) {
@@ -1334,6 +1349,7 @@ static int audio_start_command(const char *cmd, const char *title,
 {
     pid_t pid;
 
+    om_stop();
     if(!cmd || !title || !source) {
         return -1;
     }
@@ -1401,8 +1417,8 @@ static void audio_notification_stop(void)
 
 static int audio_play_notification_path(const char *path)
 {
-    char quoted[AUDIO_PATH_MAX * 2];
-    char cmd[AUDIO_PATH_MAX * 4];
+    char quoted[AUDIO_NOTIFICATION_PATH_MAX * 4];
+    char cmd[AUDIO_NOTIFICATION_PATH_MAX * 6];
     pid_t pid;
 
     audio_notification_reap();
@@ -1456,8 +1472,8 @@ static int audio_play_notification_path(const char *path)
 
 void ui_audio_play_notification(void)
 {
-    char name[AUDIO_TITLE_MAX];
-    char path[AUDIO_PATH_MAX];
+    char name[AUDIO_NOTIFICATION_NAME_MAX];
+    char path[AUDIO_NOTIFICATION_PATH_MAX];
     int idx;
 
     idx = notification_load_selected(name, sizeof(name));
@@ -1697,6 +1713,7 @@ static void recorder_restore_input_route_after_playback(void)
 
 static void recorder_start(void)
 {
+    om_stop();
     char path[AUDIO_PATH_MAX];
     char quoted[AUDIO_PATH_MAX * 2];
     char cmd[AUDIO_PATH_MAX * 4];
@@ -1782,6 +1799,7 @@ static void recorder_stop(void)
 
 void ui_audio_stop_for_exclusive_app(const char *reason)
 {
+    om_stop();
     if(recorder_pid > 0) {
         recorder_stop();
     }
@@ -2395,7 +2413,7 @@ static lv_obj_t *audio_create_row(lv_obj_t *parent, int y, const char *left_icon
 
 static int notification_current_index_from_list(char *name, size_t len)
 {
-    char value[AUDIO_TITLE_MAX];
+    char value[AUDIO_NOTIFICATION_NAME_MAX];
     int idx;
 
     if(name && len > 0) {
@@ -2450,7 +2468,7 @@ static void notification_style_row(lv_obj_t *row, lv_obj_t *meta,
 
 static void notification_refresh_ui(void)
 {
-    char name[AUDIO_TITLE_MAX];
+    char name[AUDIO_NOTIFICATION_NAME_MAX];
     int idx;
 
     idx = notification_current_index_from_list(name, sizeof(name));
@@ -2460,9 +2478,9 @@ static void notification_refresh_ui(void)
               AUDIO_NOTIFICATION_NONE : ""));
 
     if(notification_current_label) {
-        char text[160];
+        char text[AUDIO_NOTIFICATION_NAME_MAX];
 
-        snprintf(text, sizeof(text), "%s: %s", ui_tr("Current"),
+        snprintf(text, sizeof(text), "%s",
                  idx >= 0 ? notification_sounds[idx].title : ui_tr("Off"));
         lv_label_set_text(notification_current_label, text);
     }
@@ -2536,51 +2554,45 @@ void ui_notification_settings_create(lv_obj_t *scr)
     int y = 0;
 
     ui_create_header(scr, "Notifications");
-    body = ui_scroll_panel(scr, x, ui_page_top_y(154), w, ui_body_height(154));
-    lv_obj_set_style_bg_color(body, lv_color_hex(0x101418), 0);
-    lv_obj_set_style_pad_all(body, 16, 0);
-    content_w = ui_safe_content_width(body, 488);
-    list_w = content_w * 85 / 100;
-    if(list_w > content_w) {
-        list_w = content_w;
-    }
-    if(list_w < 260) {
-        list_w = content_w > 260 ? 260 : content_w;
-    }
-    list_x = (content_w - list_w) / 2;
-
+    lv_obj_t *page = v4_body(scr), *current;
+    v4_pair(page, 40, 260, &current, &body);
+    lv_obj_set_flex_flow(current, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(current, 16, 0);
+    list_x = 0; list_w = lv_obj_get_width(body) - 42;
     notification_scan_sounds();
     memset(notification_row, 0, sizeof(notification_row));
     memset(notification_row_meta, 0, sizeof(notification_row_meta));
 
-    title = ui_label(body, "Notification sound", &lv_font_montserrat_24,
+    title = ui_label(current, "Current sound", &lv_font_montserrat_24,
                      0xF2F5F8);
     lv_obj_set_pos(title, list_x, y);
-    lv_obj_set_width(title, list_w);
-    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(title, (lv_obj_get_width(current) - 42));
+    lv_label_set_long_mode(title, LV_LABEL_LONG_WRAP);
     y += 44;
 
-    notification_current_label = ui_label(body, "--", &lv_font_montserrat_18,
-                                          0xA78BFA);
-    lv_obj_set_width(notification_current_label, list_w);
-    lv_label_set_long_mode(notification_current_label, LV_LABEL_LONG_DOT);
+    notification_current_label = ui_label(current, "--", &lv_font_montserrat_22,
+                                          0x25C281);
+    lv_obj_set_width(notification_current_label, (lv_obj_get_width(current) - 42));
+    lv_label_set_long_mode(notification_current_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_pos(notification_current_label, list_x, y);
     y += 34;
 
-    notification_status_label = ui_label(body, "--", &lv_font_montserrat_16,
+    notification_status_label = ui_label(current, "--", &lv_font_montserrat_16,
                                          0x9AA4AF);
-    lv_obj_set_width(notification_status_label, list_w);
-    lv_label_set_long_mode(notification_status_label, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(notification_status_label, (lv_obj_get_width(current) - 42));
+    lv_label_set_long_mode(notification_status_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_pos(notification_status_label, list_x, y);
     y += 44;
 
-    hint = ui_label(body, "Sounds in /root/notification",
+    hint = ui_label(current, "Sounds in /root/notification",
                     &lv_font_montserrat_16, 0x9AA4AF);
-    lv_obj_set_width(hint, list_w);
-    lv_label_set_long_mode(hint, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(hint, (lv_obj_get_width(current) - 42));
+    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
     lv_obj_set_pos(hint, list_x, y);
     y += 42;
 
+    v4_text(body, "Sound list", 0, &lv_font_montserrat_22, 0xF2F5F8);
+    y = 52;
     notification_row[0] = audio_create_row_ex(body, y, "OFF", "Off",
                                               "Disable sound", 0x9AA4AF,
                                               notification_select_cb,

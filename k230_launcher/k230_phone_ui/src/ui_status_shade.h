@@ -25,6 +25,8 @@ int ui_status_shade_touch_blocked(void);
 
 /* Main loop / LVGL thread */
 void ui_status_shade_poll(void);
+/* Rebuild shade geometry after the current event has finished. */
+void ui_status_shade_theme_changed(void);
 void ui_status_shade_force_close(void);
 int ui_status_shade_handle_back(void);
 int ui_status_shade_is_open(void);

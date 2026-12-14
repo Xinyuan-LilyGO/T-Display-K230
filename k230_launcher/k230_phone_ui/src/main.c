@@ -1,3 +1,8 @@
+#include "ui_layout_v4.h"
+#include "ui_christmas.h"
+#include "ui_iphone_glass.h"
+#include "ui_retro_theme.h"
+#include "ui_minecraft.h"
 #include <dirent.h>
 #include <errno.h>
 #include <ctype.h>
@@ -235,6 +240,8 @@
 #include "ui_ai_demo.h"
 #include "ui_ai_apps.h"
 #include "ui_audio.h"
+#include "ui_online_music.h"
+#include "ui_online_music_backend.h"
 #include "ui_ble.h"
 #include "ui_cellular.h"
 #include "ui_display_test.h"
@@ -255,6 +262,7 @@
 #include "ui_gameboy.h"
 #include "ui_nrf52840_dfu.h"
 #include "ui_picoclaw.h"
+#include "ui_home_assistant.h"
 #include "ui_qr_scanner.h"
 #include "ui_prefs.h"
 #include "ui_rtsp.h"
@@ -303,6 +311,7 @@ typedef struct {
 } camera_face_box_t;
 
 static volatile int running = 1;
+static volatile sig_atomic_t screenshot_requested;
 static int app_exit_code;
 static volatile int fast_refresh_pending;
 static pthread_t ui_main_thread;
@@ -319,6 +328,7 @@ static lv_obj_t *ui_stage_obj;
 static lv_obj_t *page_root;
 static lv_obj_t *status_bar_obj;
 static int status_bar_shade_overlay;
+static int status_preview_theme = -1;
 static lv_obj_t *status_group_obj;
 static lv_obj_t *status_audio_item_obj;
 static lv_obj_t *status_audio_earphone_img;
@@ -681,6 +691,7 @@ static const app_item_t app_items[] = {
     {"Camera", LV_SYMBOL_VIDEO, 0x3DA5FF, PAGE_CAMERA},
     {"QR Scan", "QR", 0x22C55E, PAGE_QR_SCANNER},
     {"Music", LV_SYMBOL_AUDIO, 0x2563EB, PAGE_MUSIC},
+    {"Online Music", LV_SYMBOL_AUDIO, 0x25C281, PAGE_ONLINE_MUSIC},
     {"Video", LV_SYMBOL_VIDEO, 0xF43F5E, PAGE_VIDEO},
     {"Radio", LV_SYMBOL_VOLUME_MAX, 0x25C281, PAGE_NET_RADIO},
     {"I2S Test", "I2S", 0x14B8A6, PAGE_I2S_TEST},
@@ -709,6 +720,7 @@ static const app_item_t app_items[] = {
     {"Rock Paper Scissors", "RPS", 0xEF4D5A, PAGE_AI_RPS},
     {"Xiaozhi", "AI", 0x60A5FA, PAGE_XIAOZHI},
     {"PicoClaw", "PC", 0x38BDF8, PAGE_PICOCLAW},
+    {"Home Assistant", LV_SYMBOL_HOME, 0x38BDF8, PAGE_HOME_ASSISTANT},
     {"RTSP", LV_SYMBOL_VIDEO, 0x22C55E, PAGE_RTSP},
     {"Wi-Fi", "WiFi", 0x25C281, PAGE_WIFI},
 #if K230_ENABLE_DEV_APPS
@@ -773,6 +785,13 @@ static lv_obj_t *panel(lv_obj_t *parent, int x, int y, int w, int h);
 static lv_obj_t *command_button(lv_obj_t *parent, int x, int y, int w,
                                 const char *text, uint32_t color);
 
+/* Queue screenshots in the UI loop; LVGL is never called from a signal handler. */
+static void screenshot_signal_handler(int sig)
+{
+    (void)sig;
+    screenshot_requested = 1;
+}
+
 static void sig_handler(int sig)
 {
     (void)sig;
@@ -814,6 +833,8 @@ static const char *page_name(page_id_t page)
         return "Bluetooth";
     case PAGE_NRF52840_DFU:
         return "nRF52840 DFU";
+    case PAGE_ONLINE_MUSIC:
+        return "Online Music";
     case PAGE_MUSIC:
         return "Music";
     case PAGE_VIDEO:
@@ -906,6 +927,8 @@ static const char *page_name(page_id_t page)
         return "Rock Paper Scissors";
     case PAGE_XIAOZHI:
         return "Xiaozhi";
+    case PAGE_HOME_ASSISTANT:
+        return "Home Assistant";
     case PAGE_PICOCLAW:
         return "PicoClaw";
     case PAGE_RTSP:
@@ -1438,7 +1461,15 @@ static void restart_for_display_orientation(const char *value)
     setenv(DISPLAY_ROTATION_ENV, display_orientation_value, 1);
     setenv(DISPLAY_ORIENTATION_ENV, display_orientation_value, 1);
     setenv(DISPLAY_ROTATION_RESTART_ENV, "1", 1);
+    om_prepare_exec();
+    if(current_page == PAGE_ONLINE_MUSIC) setenv("K230_ONLINE_MUSIC_RESUME_UI", "1", 1);
+#if K230_PAGE_SMOKE_TEST
+    /* Keep the fullswitch harness active after the normal rotation exec. */
+    execl("/proc/self/exe", "k230_phone_ui", NULL);
+#else
     execl(PHONE_UI_BIN, "k230_phone_ui", NULL);
+#endif
+    om_cancel_exec();
     touch_trace_log("DISPLAY_ORIENTATION_RESTART_FAILED errno=%d", errno);
 }
 
@@ -1887,6 +1918,14 @@ static void app_apply_theme_styles(int theme_index)
     status_bar_relayout();
     status_bar_update(NULL);
     ui_weather_apply_theme();
+    ui_christmas_apply();
+    ui_iphone_glass_apply();
+    ui_retro_theme_apply();
+    if(time_label && lv_obj_is_valid(time_label))
+        lv_obj_set_local_style_prop(time_label, LV_STYLE_TEXT_COLOR,
+            (lv_style_value_t){.color = ui_theme_current() == UI_THEME_MARIO ? lv_color_hex(0xFFF4CC) :
+                ui_theme_current() == UI_THEME_MINECRAFT ? lv_color_hex(0xEEF0DE) : ui_theme_color(0xF2F5F8)}, 0);
+    ui_status_shade_theme_changed();
 }
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font,
@@ -4541,6 +4580,8 @@ static lv_obj_t *ensure_ui_stage(void)
     if(!ui_stage_obj) {
         ui_stage_obj = lv_obj_create(app_screen);
         lv_obj_move_background(ui_stage_obj);
+        ui_iphone_glass_wallpaper(ui_stage_obj);
+        ui_retro_theme_wallpaper(ui_stage_obj);
     }
     apply_ui_stage_transform();
     return ui_stage_obj;
@@ -4833,6 +4874,10 @@ static void nav_back(void)
         return;
     }
     if(current_page == PAGE_MUSIC && ui_music_handle_back()) {
+        return;
+    }
+    if(current_page == PAGE_ONLINE_MUSIC && ui_online_music_handle_back()) return;
+    if(current_page == PAGE_HOME_ASSISTANT && ui_home_assistant_handle_back()) {
         return;
     }
     if(current_page == PAGE_PICOCLAW && ui_picoclaw_handle_back()) {
@@ -5171,6 +5216,14 @@ static void edge_back_event_cb(lv_event_t *event)
             edge_back_direction = 0;
             return;
         }
+        if(current_page == PAGE_ONLINE_MUSIC && ui_online_music_handle_back()) {
+            edge_back_direction = 0;
+            return;
+        }
+        if(current_page == PAGE_HOME_ASSISTANT && ui_home_assistant_handle_back()) {
+            edge_back_direction = 0;
+            return;
+        }
         if(current_page == PAGE_PICOCLAW && ui_picoclaw_handle_back()) {
             trace_ui_action("LVGL_EDGE_BACK_PICOCLAW", current_page);
             edge_back_direction = 0;
@@ -5276,6 +5329,10 @@ static void edge_back_consume_raw_pending(void)
         trace_ui_action("RAW_EDGE_BACK_XIAOZHI_FACE", current_page);
         edge_back_hint_update(pending_direction, pending_y, EDGE_BACK_TRIGGER_PX);
         edge_back_hint_hide();
+        return;
+    }
+    if(current_page == PAGE_ONLINE_MUSIC && ui_online_music_handle_back()) return;
+    if(current_page == PAGE_HOME_ASSISTANT && ui_home_assistant_handle_back()) {
         return;
     }
     if(current_page == PAGE_PICOCLAW && ui_picoclaw_handle_back()) {
@@ -5653,6 +5710,10 @@ static void back_event_cb(lv_event_t *event)
         trace_ui_action("LVGL_CLICKED_BACK_XIAOZHI_FACE", current_page);
         return;
     }
+    if(current_page == PAGE_ONLINE_MUSIC && ui_online_music_handle_back()) return;
+    if(current_page == PAGE_HOME_ASSISTANT && ui_home_assistant_handle_back()) {
+        return;
+    }
     if(current_page == PAGE_PICOCLAW && ui_picoclaw_handle_back()) {
         trace_ui_action("LVGL_CLICKED_BACK_PICOCLAW", current_page);
         return;
@@ -5711,6 +5772,10 @@ void app_nav_back(void)
     }
     if(ui_xiaozhi_handle_back()) {
         trace_ui_action("APP_BACK_XIAOZHI_FACE", current_page);
+        return;
+    }
+    if(current_page == PAGE_ONLINE_MUSIC && ui_online_music_handle_back()) return;
+    if(current_page == PAGE_HOME_ASSISTANT && ui_home_assistant_handle_back()) {
         return;
     }
     if(current_page == PAGE_PICOCLAW && ui_picoclaw_handle_back()) {
@@ -5783,6 +5848,11 @@ static void status_audio_set_obj_visible(lv_obj_t *obj, int visible)
 
 static uint32_t status_theme_role(uint32_t color)
 {
+    if(ui_theme_current() == UI_THEME_CHRISTMAS && color != 0xEF4D5A) return 0xF5A524;
+    if(ui_theme_current() == UI_THEME_MINECRAFT && color != 0xEF4D5A) return 0xC5DD9C;
+    if(ui_theme_current() == UI_THEME_MARIO && color != 0xEF4D5A) return 0xFFD36C;
+    if(ui_theme_current() == UI_THEME_EVA && color != 0xEF4D5A) return 0x25C281;
+    if((ui_theme_current() == UI_THEME_IPHONE_GLASS || ui_theme_current() == UI_THEME_LIQUID_GLASS) && color != 0xEF4D5A) return 0xF2F5F8;
     switch(color) {
     case 0x8B949E:
         return 0x8B98A8;
@@ -5799,8 +5869,10 @@ static void status_audio_set_image_color(lv_obj_t *obj, uint32_t color)
     if(!obj || !lv_obj_is_valid(obj)) {
         return;
     }
+    int saved_theme = ui_theme_render_begin(status_preview_theme);
     lv_obj_set_style_image_recolor(obj, ui_theme_color(status_theme_role(color)), 0);
     lv_obj_set_style_image_recolor_opa(obj, LV_OPA_COVER, 0);
+    ui_theme_render_end(saved_theme);
 }
 
 static lv_obj_t *status_audio_png_image(lv_obj_t *parent, const char *path)
@@ -5943,10 +6015,12 @@ static uint32_t status_gps_color(void)
 static void status_set_label_color(lv_obj_t *obj, uint32_t color)
 {
     if(obj && lv_obj_is_valid(obj)) {
+        int saved_theme = ui_theme_render_begin(status_preview_theme);
         uint32_t role = status_theme_role(color);
         lv_obj_set_style_text_color(obj, lv_color_hex(role), 0);
         lv_obj_set_style_image_recolor(obj, ui_theme_color(role), 0);
         lv_obj_set_style_image_recolor_opa(obj, LV_OPA_COVER, 0);
+        ui_theme_render_end(saved_theme);
     }
 }
 
@@ -6233,6 +6307,8 @@ static void status_apply_theme_visibility(void)
     lv_obj_t *battery_item = status_battery_shell_obj ?
         lv_obj_get_parent(status_battery_shell_obj) : NULL;
 
+    if(time_label) status_audio_set_obj_visible(time_label,
+        current_page != PAGE_ONLINE_MUSIC || display_orientation_is_landscape() || status_bar_shade_overlay);
     status_audio_set_obj_visible(status_audio_item_obj,
                                  ui_theme_status_icon_enabled("volume"));
     status_audio_set_obj_visible(location_item,
@@ -6282,6 +6358,7 @@ static void status_bar_update(lv_timer_t *timer)
         return;
     }
 
+    int saved_theme = ui_theme_render_begin(status_preview_theme);
     ui_network_sync_default_route("status-bar");
 
     wifi_present = path_exists("/sys/class/net/" NET_WIFI_IFACE);
@@ -6313,15 +6390,16 @@ static void status_bar_update(lv_timer_t *timer)
     status_set_label_color(status_ble_label, status_ble_color());
     status_update_audio_route();
     status_update_battery();
+    ui_theme_render_end(saved_theme);
 }
 
 static void status_bar_relayout(void)
 {
-    const int status_group_w = status_group_width_current();
-
     if(!status_bar_obj || !lv_obj_is_valid(status_bar_obj)) {
         return;
     }
+    int saved_theme = ui_theme_render_begin(status_preview_theme);
+    const int status_group_w = status_group_width_current();
     status_apply_theme_visibility();
     lv_obj_set_size(status_bar_obj, display_logical_width(), STATUS_BAR_H);
     if(time_label && lv_obj_is_valid(time_label)) {
@@ -6347,27 +6425,55 @@ static void status_bar_relayout(void)
         lv_obj_align(status_group_obj, LV_ALIGN_RIGHT_MID,
                      -STATUS_BAR_SAFE_SIDE, 0);
     }
+    ui_theme_render_end(saved_theme);
 }
 
 void app_set_status_bar_shade_overlay(int active)
 {
+    lv_obj_t *parent;
+
     status_bar_shade_overlay = active ? 1 : 0;
     if(!status_bar_obj || !lv_obj_is_valid(status_bar_obj)) {
         return;
     }
-    if(status_bar_shade_overlay || current_page == PAGE_DISPLAY_TEST) {
+    /* The shade lives above the screen on layer_top. Lift the existing bar
+     * alongside it, keeping the same clock, icons and theme tracking, then
+     * restore the launcher parent after the shade has gone away. */
+    parent = status_bar_shade_overlay ? lv_layer_top() : ui_stage_obj;
+    if(parent && lv_obj_get_parent(status_bar_obj) != parent) {
+        lv_obj_set_parent(status_bar_obj, parent);
+        lv_obj_set_pos(status_bar_obj, 0, 0);
+    }
+    if(!status_bar_shade_overlay && current_page == PAGE_DISPLAY_TEST) {
         lv_obj_add_flag(status_bar_obj, LV_OBJ_FLAG_HIDDEN);
     } else {
+        update_time_labels(NULL);
+        status_bar_relayout();
         lv_obj_clear_flag(status_bar_obj, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(status_bar_obj);
     }
 }
 
+static void status_bar_make_passive(lv_obj_t *obj)
+{
+    /* Hit testing must reach the shade underneath, including when a drag
+     * starts over an icon. These status widgets have no click actions. */
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    for(uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
+        status_bar_make_passive(lv_obj_get_child(obj, i));
+    }
+}
+
 static void create_status_bar(lv_obj_t *scr)
 {
+    int saved_theme = ui_theme_render_begin(status_preview_theme);
     const int status_group_w = status_group_width_current();
     lv_obj_t *bar = lv_obj_create(scr);
     status_bar_obj = bar;
+    ui_theme_set_render_scope(bar, status_preview_theme);
+    ui_christmas_status(bar);
+    ui_iphone_glass_wallpaper(bar);
+    ui_retro_theme_status(bar);
     lv_obj_set_pos(bar, 0, 0);
     lv_obj_set_size(bar, display_logical_width(), STATUS_BAR_H);
     lv_obj_set_style_bg_color(bar, lv_color_hex(0x0B0D10), 0);
@@ -6378,6 +6484,9 @@ static void create_status_bar(lv_obj_t *scr)
 
     time_label = label(bar, "--:--", &lv_font_montserrat_20, 0xF2F5F8);
     lv_obj_align(time_label, LV_ALIGN_CENTER, 0, 0);
+    if(ui_theme_current() == UI_THEME_MARIO || ui_theme_current() == UI_THEME_MINECRAFT)
+        lv_obj_set_local_style_prop(time_label, LV_STYLE_TEXT_COLOR,
+            (lv_style_value_t){.color = lv_color_hex(ui_theme_current() == UI_THEME_MARIO ? 0xFFF4CC : 0xEEF0DE)}, 0);
 
     status_group_obj = lv_obj_create(bar);
     lv_obj_set_size(status_group_obj, status_group_w, STATUS_BAR_ITEM_H);
@@ -6403,8 +6512,28 @@ static void create_status_bar(lv_obj_t *scr)
                            0x8B949E, LV_SCALE_NONE, &status_ble_label);
     status_battery_item(status_group_obj);
 
+    status_bar_make_passive(bar);
+    update_time_labels(NULL);
     status_bar_update(NULL);
     status_bar_relayout();
+    ui_theme_render_end(saved_theme);
+}
+
+void app_preview_status_bar_theme(int index)
+{
+    if(index < 0 || index >= UI_THEME_COUNT) index = -1;
+    if(index == status_preview_theme) return;
+    status_preview_theme = index;
+    if(index == UI_THEME_CUSTOM) ui_theme_render_load_custom();
+    if(!status_bar_obj || !lv_obj_is_valid(status_bar_obj)) return;
+    /* Reuse the real shared status bar and live hardware state. Rebuild only
+     * this subtree so preview-specific chrome, clock and icon visibility all
+     * agree while desktop bindings and the committed theme remain untouched. */
+    lv_obj_t *parent = lv_obj_get_parent(status_bar_obj);
+    lv_obj_delete(status_bar_obj);
+    status_bar_obj = NULL;
+    create_status_bar(parent);
+    lv_obj_move_foreground(status_bar_obj);
 }
 
 void app_set_wifi_status(const char *state)
@@ -6506,6 +6635,7 @@ static lv_obj_t *icon_tile(lv_obj_t *parent, const app_item_t *item,
     lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(name, LV_ALIGN_TOP_MID, 0, name_y);
     make_click_forwarder(name);
+    ui_minecraft_grid_label(name);
 
     return tile;
 }
@@ -6516,7 +6646,7 @@ static void set_launcher_chrome(page_id_t page)
     status_bar_update(NULL);
 
     if(status_bar_obj) {
-        if(page == PAGE_DISPLAY_TEST) {
+        if(page == PAGE_DISPLAY_TEST && !status_bar_shade_overlay) {
             lv_obj_add_flag(status_bar_obj, LV_OBJ_FLAG_HIDDEN);
         } else {
             lv_obj_clear_flag(status_bar_obj, LV_OBJ_FLAG_HIDDEN);
@@ -6644,6 +6774,12 @@ static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
     lv_obj_set_flex_align(battery_row, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_column(battery_row, 8, 0);
+    if(!compact) {
+        lv_obj_set_style_pad_column(battery_row, 28, LV_STATE_USER_1);
+        ui_christmas_state(battery_row);
+        ui_iphone_glass_state(battery_row);
+        lv_obj_set_style_pad_column(battery_row, 28, LV_STATE_USER_2);
+    }
     lv_obj_clear_flag(battery_row, LV_OBJ_FLAG_SCROLLABLE);
 
     home_summary_battery_label = label(battery_row, "--%",
@@ -6652,6 +6788,8 @@ static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
 
     battery_caption = label(battery_row, "BATTERY",
                             &lv_font_montserrat_12, 0x8B98A8);
+    /* These product labels are fixed English in every UI language. */
+    lv_label_set_text(battery_caption, "BATTERY");
     lv_obj_set_style_translate_y(battery_caption, compact ? -3 : -6, 0);
     if(compact) {
         home_summary_battery_icon = lv_obj_create(summary);
@@ -6697,15 +6835,39 @@ static void home_summary_create(lv_obj_t *parent, int x, int y, int w,
     ip_caption = label(summary, "IP ADDRESS",
                        compact ? &lv_font_montserrat_12 : &lv_font_montserrat_14,
                        0x8B98A8);
+    lv_label_set_text(ip_caption, "IP ADDRESS");
     lv_obj_align(ip_caption, LV_ALIGN_TOP_LEFT, 0, ip_y);
 
     home_summary_ip_label = label(summary, "--",
                                    compact ? &lv_font_montserrat_12 : &lv_font_montserrat_16,
                                    0xF2F5F8);
+    if(!compact) {
+        ui_christmas_font(ip_caption, &lv_font_montserrat_14, &lv_font_montserrat_12);
+        ui_iphone_glass_font(ip_caption, &lv_font_montserrat_12);
+        ui_christmas_font(home_summary_ip_label, &lv_font_montserrat_16, &lv_font_montserrat_12);
+        ui_iphone_glass_font(home_summary_ip_label, &lv_font_montserrat_12);
+        lv_obj_set_style_text_font(ip_caption, &lv_font_montserrat_12, LV_STATE_USER_3);
+        lv_obj_set_style_text_font(home_summary_ip_label, &lv_font_montserrat_12, LV_STATE_USER_3);
+        ui_retro_theme_state(ip_caption);
+        ui_retro_theme_state(home_summary_ip_label);
+    }
     lv_obj_set_width(home_summary_ip_label, w - (compact ? 68 : 100));
     lv_obj_set_style_text_align(home_summary_ip_label, LV_TEXT_ALIGN_RIGHT, 0);
     lv_label_set_long_mode(home_summary_ip_label, LV_LABEL_LONG_CLIP);
     lv_obj_align(home_summary_ip_label, LV_ALIGN_TOP_RIGHT, 0, ip_y - 1);
+    if(compact) {
+        /* A separate value line fits long IPv4 addresses with large fonts. */
+        lv_obj_set_style_width(home_summary_ip_label, w, LV_STATE_USER_2);
+        lv_obj_set_style_translate_y(home_summary_ip_label, 28, LV_STATE_USER_2);
+        lv_obj_set_style_height(summary, h + 24, LV_STATE_USER_2);
+        ui_iphone_glass_state(summary);
+        ui_iphone_glass_state(home_summary_ip_label);
+        lv_obj_set_style_width(home_summary_ip_label, w, LV_STATE_USER_3);
+        lv_obj_set_style_translate_y(home_summary_ip_label, 24, LV_STATE_USER_3);
+        lv_obj_set_style_height(summary, h + 24, LV_STATE_USER_3);
+        ui_retro_theme_state(summary);
+        ui_retro_theme_state(home_summary_ip_label);
+    }
     if(!compact) {
         ui_weather_bind_summary(home_summary_weather_icon,
                                 home_summary_weather_temperature,
@@ -6819,6 +6981,13 @@ static void create_home(lv_obj_t *scr)
             app_pad = 0;
         }
 
+        /* Share three complete rows across skins. Keep row four below the
+         * viewport instead of covering its icons with a theme-specific footer. */
+        gap_y = (body_h - app_pad * 2 - tile_h * 3) / 2;
+        if(gap_y < 0) {
+            gap_y = 0;
+        }
+
         cols = grid_inner_w >= 740 ? 5 : 4;
         tile_w = (grid_inner_w - (cols - 1) * gap_x) / cols;
         if(tile_w < 96) {
@@ -6831,26 +7000,50 @@ static void create_home(lv_obj_t *scr)
             lv_obj_set_style_border_color(dash, lv_color_hex(0x293440), 0);
             lv_obj_set_style_shadow_width(dash, 0, 0);
             lv_obj_set_style_pad_all(dash, 0, 0);
-            lv_obj_set_style_radius(dash, 8, 0);
+            ui_christmas_radius(dash, 8, 16);
             lv_obj_clear_flag(dash, LV_OBJ_FLAG_SCROLLABLE);
 
             home_time_label = NULL;
+            ui_christmas_dashboard(dash);
+            ui_retro_theme_dashboard(dash);
+            ui_iphone_glass_surface(dash, 0);
 
             lv_obj_t *kicker = label(dash, "T-DISPLAY-K230",
                                      &lv_font_montserrat_16, 0x8B98A8);
             lv_obj_align(kicker, LV_ALIGN_TOP_LEFT, 22, 16);
+            ui_christmas_font(kicker, &lv_font_montserrat_16, &lv_font_montserrat_12);
+            ui_iphone_glass_font(kicker, &lv_font_montserrat_12);
+            lv_obj_set_style_text_color(kicker, lv_color_hex(0xF5A524), LV_STATE_USER_1);
+            ui_christmas_state(kicker);
+            lv_obj_set_style_text_opa(kicker, LV_OPA_TRANSP, LV_STATE_USER_3);
+            ui_retro_theme_state(kicker);
 
             lv_obj_t *name = label(dash, "K230", &lv_font_montserrat_40,
                                    0xF2F5F8);
             lv_obj_align(name, LV_ALIGN_TOP_LEFT, 22, 40);
+            ui_christmas_font(name, &lv_font_montserrat_40, &lv_font_montserrat_32);
+            ui_iphone_glass_font(name, &lv_font_montserrat_32);
+            lv_obj_set_style_text_font(name, &lv_font_montserrat_32, LV_STATE_USER_3);
+            lv_obj_set_style_translate_y(name, -13, LV_STATE_USER_3);
+            ui_retro_theme_state(name);
 
             date_label = label(dash, "--", &lv_font_montserrat_20, 0x8B98A8);
             lv_obj_set_width(date_label, left_w - 44);
             lv_label_set_long_mode(date_label, LV_LABEL_LONG_DOT);
             lv_obj_align(date_label, LV_ALIGN_TOP_LEFT, 22, 91);
+            lv_obj_set_style_translate_y(date_label, -11, LV_STATE_USER_1);
+            ui_christmas_state(date_label);
+            ui_christmas_font(date_label, &lv_font_montserrat_20, &lv_font_montserrat_16);
+            ui_iphone_glass_font(date_label, &lv_font_montserrat_16);
+            lv_obj_set_style_translate_y(date_label, -11, LV_STATE_USER_2);
+            lv_obj_set_style_translate_y(date_label, -11, LV_STATE_USER_3);
+            lv_obj_set_style_text_font(date_label, &lv_font_montserrat_16, LV_STATE_USER_3);
+            ui_retro_theme_state(date_label);
 
             home_summary_create(dash, 22, 122, left_w - 44, body_h - 130, 0);
             home_summary_refresh();
+            ui_minecraft_home_bind(scr, dash, home_summary_weather_icon,
+                                   home_summary_weather_temperature, home_summary_weather_city);
         } else {
             home_time_label = NULL;
             date_label = NULL;
@@ -6861,10 +7054,18 @@ static void create_home(lv_obj_t *scr)
         lv_obj_set_style_bg_opa(apps, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(apps, 8, 0);
         lv_obj_set_style_pad_all(apps, app_pad, 0);
-        lv_obj_set_style_pad_bottom(apps, 28, 0);
+        ui_christmas_grid(apps);
+        ui_retro_theme_grid(apps);
+        ui_iphone_glass_grid(apps);
         create_home_app_grid(apps, cols, tile_w, tile_h, gap_x, gap_y);
         home_apply_scroll_restore(apps);
         update_time_labels(NULL);
+        /* Resolve the translated date after replacing its placeholder so a
+         * first render and a live theme round trip choose the same font. */
+        if(date_label) {
+            lv_obj_set_style_text_font(date_label, &lv_font_montserrat_16, LV_STATE_USER_3);
+            ui_retro_theme_state(date_label);
+        }
         home_telemetry_timer = lv_timer_create(home_telemetry_timer_cb,
                                                3000, NULL);
         return;
@@ -6877,6 +7078,9 @@ static void create_home(lv_obj_t *scr)
         int apps_h = logical_h - apps_y - margin;
         int tile_w = (logical_w - margin * 2 - 3 * 12) / 4;
         lv_obj_t *dash = panel(scr, margin, top, dash_w, dash_h);
+        ui_christmas_dashboard(dash);
+        ui_retro_theme_dashboard(dash);
+        ui_iphone_glass_surface(dash, 0);
 
         lv_obj_set_style_bg_color(dash, lv_color_hex(0x171F28), 0);
         lv_obj_set_style_border_color(dash, lv_color_hex(0x293440), 0);
@@ -6911,6 +7115,12 @@ static void create_home(lv_obj_t *scr)
         lv_obj_set_width(home_summary_weather_city, dash_w - 220);
         lv_label_set_long_mode(home_summary_weather_city, LV_LABEL_LONG_DOT);
         lv_obj_align(home_summary_weather_city, LV_ALIGN_TOP_LEFT, 18, 135);
+        lv_obj_set_style_translate_y(home_summary_weather_icon, -6, LV_STATE_USER_3);
+        lv_obj_set_style_translate_y(home_summary_weather_temperature, -6, LV_STATE_USER_3);
+        lv_obj_set_style_translate_y(home_summary_weather_city, -8, LV_STATE_USER_3);
+        ui_retro_theme_state(home_summary_weather_icon);
+        ui_retro_theme_state(home_summary_weather_temperature);
+        ui_retro_theme_state(home_summary_weather_city);
 
         home_summary_refresh();
         ui_weather_bind_summary(home_summary_weather_icon,
@@ -6922,11 +7132,16 @@ static void create_home(lv_obj_t *scr)
         lv_obj_set_style_bg_color(apps, lv_color_hex(0x0B0F14), 0);
         lv_obj_set_style_bg_opa(apps, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(apps, 8, 0);
+        ui_iphone_glass_surface(apps, 0);
         create_home_app_grid(apps, 4, tile_w, 106, 12, 6);
         home_apply_scroll_restore(apps);
     }
 
     update_time_labels(NULL);
+    if(date_label) {
+        lv_obj_set_style_text_font(date_label, &lv_font_montserrat_14, LV_STATE_USER_3);
+        ui_retro_theme_state(date_label);
+    }
     home_telemetry_timer = lv_timer_create(home_telemetry_timer_cb, 3000, NULL);
 }
 
@@ -7326,19 +7541,19 @@ static void wifi_password_event_cb(lv_event_t *event)
 static void display_brightness_event_cb(lv_event_t *event)
 {
     lv_obj_t *slider = lv_event_get_target(event);
-    int value = (int)lv_slider_get_value(slider);
+    int percent = (int)lv_slider_get_value(slider);
+    int value = (percent * backlight_max_value + 50) / 100;
     char text[64];
 
     if(write_backlight_value(value) == 0) {
         char pref_value[24];
 
         if(backlight_current_value != value) {
-            lv_slider_set_value(slider, backlight_current_value, LV_ANIM_OFF);
+            lv_slider_set_value(slider, (backlight_current_value * 100 + backlight_max_value / 2) / backlight_max_value, LV_ANIM_OFF);
         }
         snprintf(pref_value, sizeof(pref_value), "%d", backlight_current_value);
         ui_prefs_set(DISPLAY_BRIGHTNESS_PREF_KEY, pref_value);
-        snprintf(text, sizeof(text), "%d / %d", backlight_current_value,
-                 backlight_max_value);
+        snprintf(text, sizeof(text), "%d%%", (backlight_current_value * 100 + backlight_max_value / 2) / backlight_max_value);
     } else {
         snprintf(text, sizeof(text), "Backlight device missing");
     }
@@ -13310,7 +13525,9 @@ static void create_gallery_page(lv_obj_t *scr)
 
 static void cleanup_page_state(void)
 {
+    ui_minecraft_home_leave();
     camera_stop_preview();
+    ui_online_music_cleanup();
     ui_audio_cleanup();
     /* RF Explorer owns the shared LoRa HAL from a cancellable worker.  Stop
      * it before the other radio pages run their unconditional HAL cleanup;
@@ -13338,6 +13555,7 @@ static void cleanup_page_state(void)
     ui_ai_apps_cleanup();
     ui_xiaozhi_cleanup();
     ui_picoclaw_cleanup();
+    ui_home_assistant_cleanup();
     ui_rtsp_cleanup();
     ui_video_player_cleanup();
     ui_ble_cleanup();
@@ -13582,44 +13800,42 @@ static void create_network_page(lv_obj_t *scr)
     network_update_page();
 }
 
+static void v4_capacity(lv_obj_t *card, uint64_t total, uint64_t available)
+{
+    if(available > total) available = total;
+    lv_obj_t *bar = lv_bar_create(card); lv_obj_set_pos(bar, 0, 48);
+    lv_obj_set_size(bar, lv_obj_get_width(card) - 42, 34);
+    lv_bar_set_range(bar, 0, 1000);
+    lv_bar_set_value(bar, total ? (total - available) * 1000 / total : 0, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(0x25303A), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(0x3DA5FF), LV_PART_INDICATOR);
+    char text[160];
+    if(total) snprintf(text, sizeof(text), "%s: %llu MB    %s: %llu MB\n%s: %llu MB", ui_tr("Used"), (unsigned long long)((total-available)/1024), ui_tr("Available"), (unsigned long long)(available/1024), ui_tr("Total"), (unsigned long long)(total/1024));
+    else snprintf(text, sizeof(text), "%s", ui_tr("Unknown"));
+    v4_text(card, text, 100, &lv_font_montserrat_18, 0x9AA4AF);
+}
+
 static void create_system_page(lv_obj_t *scr)
 {
-    char kernel[80];
-    char cpu[160];
-    char mem[80];
-    char storage[80];
-    char input[80];
-    int body_y = page_content_top_y(154);
-    int side_gap = display_orientation_is_landscape() ? 44 : 0;
-
-    create_header(scr, "System");
-    lv_obj_t *body = scroll_panel(scr, 24, body_y, page_body_width(),
-                                  page_body_height_from(154));
-    lv_obj_set_style_bg_color(body, lv_color_hex(0x101418), 0);
-
-    read_kernel_release(kernel, sizeof(kernel));
-    read_cpu_summary(cpu, sizeof(cpu));
-    read_mem_summary(mem, sizeof(mem));
-    read_storage_summary(storage, sizeof(storage));
-    snprintf(input, sizeof(input), "%s", find_input_event() ? find_input_event() : "None");
-
-    info_row_with_side_gap(body, 8, "Board", "T-Display K230", 0xF2F5F8,
-                           side_gap);
-    info_row_with_side_gap(body, 62, "Kernel", kernel, 0xF2F5F8, side_gap);
-    info_row_with_side_gap(body, 116, "CPU", cpu, 0x3DA5FF, side_gap);
-    info_row_with_side_gap(body, 170, "Memory", mem, 0x25C281, side_gap);
-    info_row_with_side_gap(body, 224, "Storage", storage, 0x25C281, side_gap);
-    info_row_with_side_gap(body, 278, "Input", input,
-                           find_input_event() ? 0xF2F5F8 : 0xF5A524,
-                           side_gap);
-    info_row_with_side_gap(body, 332, "Camera",
-                           has_video_node() ? "Ready" : "Missing",
-                           has_video_node() ? 0x25C281 : 0xF5A524,
-                           side_gap);
-    info_row_with_side_gap(body, 386, "Display", "/dev/dri/card0",
-                           0xF2F5F8, side_gap);
-    info_row_with_side_gap(body, 440, "Photos", CAMERA_PHOTO_DIR, 0xEC4899,
-                           side_gap);
+    char kernel[80], cpu[160]; unsigned long total = 0, avail = 0;
+    struct statvfs vfs;
+    ui_create_header(scr, "System"); lv_obj_t *body = v4_body(scr);
+    int w = v4_left_width(50), h = 206;
+    lv_obj_t *memory = v4_card(body, 24, 8, w, h, "Memory");
+    lv_obj_t *storage = v4_card(body, ui_is_landscape() ? w + 40 : 24, ui_is_landscape() ? 8 : 230, w, h, "Storage");
+    read_mem_totals(&total, &avail);
+    v4_capacity(memory, total, avail);
+    if(statvfs("/", &vfs) == 0 && vfs.f_frsize > 0)
+        v4_capacity(storage, (uint64_t)vfs.f_blocks * vfs.f_frsize / 1024, (uint64_t)vfs.f_bavail * vfs.f_frsize / 1024);
+    else v4_capacity(storage, 0, 0);
+    int y = ui_is_landscape() ? 230 : 452;
+    lv_obj_t *sys = v4_card(body, 24, y, w, 294, "System information");
+    lv_obj_t *hw = v4_card(body, ui_is_landscape() ? w + 40 : 24, ui_is_landscape() ? y : y + 310, w, 352, "Device interfaces");
+    read_kernel_release(kernel, sizeof(kernel)); read_cpu_summary(cpu, sizeof(cpu));
+    v4_value(sys, 44, "Board", "T-Display K230"); v4_value(sys, 114, "Kernel", kernel); v4_value(sys, 184, "CPU", cpu);
+    v4_value(hw, 44, "Input", find_input_event() ? find_input_event() : ui_tr("None"));
+    v4_value(hw, 114, "Camera", ui_tr(has_video_node() ? "Ready" : "Missing"));
+    v4_value(hw, 184, "Display", "/dev/dri/card0"); v4_value(hw, 254, "Photos", CAMERA_PHOTO_DIR);
 }
 
 static void create_storage_expand_page(lv_obj_t *scr)
@@ -13642,213 +13858,145 @@ static void create_storage_expand_page(lv_obj_t *scr)
 
 static void create_display_page(lv_obj_t *scr)
 {
-    lv_obj_t *body;
-    lv_obj_t *slider;
+    lv_obj_t *body, *brightness, *panel_card, *slider;
+    int has_backlight = find_backlight_device() == 0;
     char text[96];
-    int has_backlight;
-    int slider_min;
-    int slider_value;
-    int body_y = page_content_top_y(154);
-    int content_w;
-    int brightness_group_w;
-    int brightness_group_x;
-    int brightness_value_w;
-    int brightness_slider_x;
-    int brightness_slider_w;
-    int button_gap = 14;
-    int button_w;
-
-    create_header(scr, "Display");
-    body = scroll_panel(scr, 24, body_y, page_body_width(),
-                        page_body_height_from(154));
-    lv_obj_set_style_bg_color(body, lv_color_hex(0x101418), 0);
-    content_w = page_body_width() - 32;
-    if(content_w < 360) {
-        content_w = 360;
-    }
-    brightness_group_w = content_w * 85 / 100;
-    if(brightness_group_w > content_w) {
-        brightness_group_w = content_w;
-    }
-    if(brightness_group_w < 260) {
-        brightness_group_w = content_w > 260 ? 260 : content_w;
-    }
-    brightness_group_x = display_orientation_is_landscape() ? 24 : 20;
-    if(brightness_group_x + brightness_group_w > content_w) {
-        brightness_group_x = content_w - brightness_group_w;
-    }
-    if(brightness_group_x < 0) {
-        brightness_group_x = 0;
-    }
-    brightness_value_w = display_orientation_is_landscape() ? 180 : 144;
-    if(brightness_value_w > brightness_group_w / 2) {
-        brightness_value_w = brightness_group_w / 2;
-    }
-    brightness_slider_x = brightness_group_x;
-    brightness_slider_w = brightness_group_w;
-    button_w = (content_w - button_gap * 3) / 4;
-
-    info_row(body, 8, "Panel", "RM69A10 AMOLED", 0xF2F5F8);
-    info_row(body, 62, "Resolution", "568 x 1232", 0xF2F5F8);
-    info_row(body, 116, "Color", "RGB565 / 16bpp", 0x25C281);
-    info_row(body, 170, "Panel refresh", "RM69A10 tuned", 0x3DA5FF);
-
-    has_backlight = find_backlight_device() == 0;
-    slider_min = has_backlight ? backlight_min_value() : BACKLIGHT_MIN_PERCENT;
-    slider_value = has_backlight ? clamp_backlight_value(backlight_current_value) :
-                   slider_min;
-    display_backlight_label = label(body, "Brightness", &lv_font_montserrat_22,
-                                    0xF2F5F8);
-    lv_obj_set_pos(display_backlight_label, brightness_group_x, 242);
-    lv_obj_set_width(display_backlight_label,
-                     brightness_group_w - brightness_value_w - 12);
-    lv_label_set_long_mode(display_backlight_label, LV_LABEL_LONG_DOT);
-
-    if(has_backlight) {
-        snprintf(text, sizeof(text), "%d / %d", slider_value, backlight_max_value);
-    } else {
-        snprintf(text, sizeof(text), "Backlight device missing");
-    }
-    display_brightness_label = label(body, text, &lv_font_montserrat_18,
-                                     has_backlight ? 0x25C281 : 0xF5A524);
-    lv_obj_set_pos(display_brightness_label,
-                   brightness_group_x + brightness_group_w -
-                   brightness_value_w, 244);
-    lv_obj_set_width(display_brightness_label, brightness_value_w);
-    lv_obj_set_style_text_align(display_brightness_label, LV_TEXT_ALIGN_RIGHT,
-                                0);
-    lv_label_set_long_mode(display_brightness_label, LV_LABEL_LONG_DOT);
-
-    slider = lv_slider_create(body);
-    lv_obj_set_pos(slider, brightness_slider_x, 332);
-    lv_obj_set_size(slider, brightness_slider_w, 22);
-    lv_slider_set_range(slider, slider_min, has_backlight ? backlight_max_value : 100);
-    lv_slider_set_value(slider, slider_value, LV_ANIM_OFF);
-    lv_obj_add_event_cb(slider, display_brightness_event_cb,
-                        LV_EVENT_VALUE_CHANGED, NULL);
-    if(!has_backlight) {
-        lv_obj_add_state(slider, LV_STATE_DISABLED);
-    }
-
-    label(body, "DRM Rotation", &lv_font_montserrat_22, 0xF2F5F8);
-    lv_obj_align(lv_obj_get_child(body, lv_obj_get_child_count(body) - 1),
-                 LV_ALIGN_TOP_LEFT, 0, 390);
+    ui_create_header(scr, "Display"); body = v4_body(scr);
+    v4_pair(body, 40, 300, &brightness, &panel_card);
+    int content_w = lv_obj_get_width(panel_card) - 42;
+    int button_gap = 14, button_w = (content_w - button_gap * 3) / 4;
+    display_backlight_label = v4_text(brightness, "Brightness", 0, &lv_font_montserrat_24, 0xF2F5F8);
+    int pct = has_backlight ? (backlight_current_value * 100 + backlight_max_value / 2) / backlight_max_value : 0;
+    snprintf(text, sizeof(text), "%d%%", pct);
+    display_brightness_label = v4_text(brightness, has_backlight ? text : ui_tr("Backlight device missing"), 64, &lv_font_montserrat_48, 0x25C281);
+    slider = lv_slider_create(brightness); lv_obj_set_pos(slider, 10, 158);
+    v4_slider(slider, lv_obj_get_width(brightness) - 62);
+    lv_slider_set_range(slider, 0, 100); lv_slider_set_value(slider, pct, LV_ANIM_OFF);
+    lv_obj_add_event_cb(slider, display_brightness_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    if(!has_backlight) lv_obj_add_state(slider, LV_STATE_DISABLED);
+    v4_text(panel_card, "Panel information", 0, &lv_font_montserrat_24, 0xF2F5F8);
+    v4_value(panel_card, 48, "Panel", "RM69A10 AMOLED");
+    v4_value(panel_card, 118, "Resolution", "568 x 1232 / RGB565 / 16bpp");
+    v4_value(panel_card, 188, "Panel refresh", "RM69A10 tuned");
+    label(panel_card, "DRM Rotation", &lv_font_montserrat_22, 0xF2F5F8);
+    lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
+                 LV_ALIGN_TOP_LEFT, 0, 300);
 
     snprintf(text, sizeof(text), "%d deg", display_rotation_degrees);
-    display_orientation_label = label(body, text, &lv_font_montserrat_18,
+    display_orientation_label = label(panel_card, text, &lv_font_montserrat_18,
                                       display_orientation_is_landscape() ?
                                       0x3DA5FF : 0x25C281);
-    lv_obj_align(display_orientation_label, LV_ALIGN_TOP_LEFT, 0, 428);
+    lv_obj_align(display_orientation_label, LV_ALIGN_TOP_LEFT, 0, 338);
 
-    display_rotation_btn[0] = command_button(body, 0, 488, button_w, "0",
+    display_rotation_btn[0] = command_button(panel_card, 0, 398, button_w, "0",
                                              0x25C281);
     lv_obj_add_event_cb(display_rotation_btn[0], display_orientation_event_cb,
                         LV_EVENT_CLICKED, (void *)"0");
-    display_rotation_btn[1] = command_button(body, button_w + button_gap, 488,
+    display_rotation_btn[1] = command_button(panel_card, button_w + button_gap, 398,
                                              button_w, "90",
                                              0x3DA5FF);
     lv_obj_add_event_cb(display_rotation_btn[1], display_orientation_event_cb,
                         LV_EVENT_CLICKED, (void *)"90");
-    display_rotation_btn[2] = command_button(body,
-                                             (button_w + button_gap) * 2, 488,
+    display_rotation_btn[2] = command_button(panel_card,
+                                             (button_w + button_gap) * 2, 398,
                                              button_w, "180",
                                              0x3DA5FF);
     lv_obj_add_event_cb(display_rotation_btn[2], display_orientation_event_cb,
                         LV_EVENT_CLICKED, (void *)"180");
-    display_rotation_btn[3] = command_button(body,
-                                             (button_w + button_gap) * 3, 488,
+    display_rotation_btn[3] = command_button(panel_card,
+                                             (button_w + button_gap) * 3, 398,
                                              button_w, "270",
                                              0x3DA5FF);
     lv_obj_add_event_cb(display_rotation_btn[3], display_orientation_event_cb,
                         LV_EVENT_CLICKED, (void *)"270");
     display_update_orientation_controls();
 
-    label(body, "Keyboard auto landscape", &lv_font_montserrat_22, 0xF2F5F8);
-    lv_obj_align(lv_obj_get_child(body, lv_obj_get_child_count(body) - 1),
-                 LV_ALIGN_TOP_LEFT, 0, 570);
+    label(panel_card, "Keyboard auto landscape", &lv_font_montserrat_22, 0xF2F5F8);
+    lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
+                 LV_ALIGN_TOP_LEFT, 0, 480);
 
-    label(body, "Rotate to 270 deg when the extension keyboard is detected",
+    label(panel_card, "Rotate to 270 deg when the extension keyboard is detected",
           &lv_font_montserrat_16, 0x9AA4AF);
-    lv_obj_set_width(lv_obj_get_child(body, lv_obj_get_child_count(body) - 1),
+    lv_obj_set_width(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
                      content_w > 120 ? content_w - 120 : content_w);
-    lv_label_set_long_mode(lv_obj_get_child(body,
-                           lv_obj_get_child_count(body) - 1),
+    lv_label_set_long_mode(lv_obj_get_child(panel_card,
+                           lv_obj_get_child_count(panel_card) - 1),
                            LV_LABEL_LONG_WRAP);
-    lv_obj_align(lv_obj_get_child(body, lv_obj_get_child_count(body) - 1),
-                 LV_ALIGN_TOP_LEFT, 0, 608);
+    lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
+                 LV_ALIGN_TOP_LEFT, 0, 518);
 
-    display_keyboard_auto_rotate_switch = lv_switch_create(body);
+    display_keyboard_auto_rotate_switch = lv_switch_create(panel_card);
     lv_obj_set_size(display_keyboard_auto_rotate_switch, 72, 38);
     lv_obj_align(display_keyboard_auto_rotate_switch, LV_ALIGN_TOP_RIGHT, 0,
-                 590);
+                 500);
     lv_obj_add_event_cb(display_keyboard_auto_rotate_switch,
                         display_keyboard_auto_rotate_event_cb,
                         LV_EVENT_VALUE_CHANGED, NULL);
     display_update_keyboard_auto_rotate_control();
 
-    label(body, "Font size", &lv_font_montserrat_22, 0xF2F5F8);
-    lv_obj_align(lv_obj_get_child(body, lv_obj_get_child_count(body) - 1),
-                 LV_ALIGN_TOP_LEFT, 0, 690);
+    label(panel_card, "Font size", &lv_font_montserrat_22, 0xF2F5F8);
+    lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
+                 LV_ALIGN_TOP_LEFT, 0, 600);
 
-    display_font_label = label(body, ui_font_size_label(),
+    display_font_label = label(panel_card, ui_font_size_label(),
                                &lv_font_montserrat_18, 0x25C281);
-    lv_obj_align(display_font_label, LV_ALIGN_TOP_LEFT, 0, 728);
+    lv_obj_align(display_font_label, LV_ALIGN_TOP_LEFT, 0, 638);
 
     button_w = (content_w - button_gap * 2) / 3;
-    display_font_btn[0] = command_button(body, 0, 788, button_w, "Small",
+    display_font_btn[0] = command_button(panel_card, 0, 698, button_w, "Small",
                                          0x3DA5FF);
     lv_obj_add_event_cb(display_font_btn[0], display_font_size_event_cb,
                         LV_EVENT_CLICKED, (void *)"small");
-    display_font_btn[1] = command_button(body, button_w + button_gap, 788,
+    display_font_btn[1] = command_button(panel_card, button_w + button_gap, 698,
                                          button_w, "Medium", 0x25C281);
     lv_obj_add_event_cb(display_font_btn[1], display_font_size_event_cb,
                         LV_EVENT_CLICKED, (void *)"medium");
-    display_font_btn[2] = command_button(body,
-                                         (button_w + button_gap) * 2, 788,
+    display_font_btn[2] = command_button(panel_card,
+                                         (button_w + button_gap) * 2, 698,
                                          button_w, "Large", 0x3DA5FF);
     lv_obj_add_event_cb(display_font_btn[2], display_font_size_event_cb,
                         LV_EVENT_CLICKED, (void *)"large");
     display_update_font_controls();
 
-    label(body, "Page transition", &lv_font_montserrat_22, 0xF2F5F8);
-    lv_obj_align(lv_obj_get_child(body, lv_obj_get_child_count(body) - 1),
-                 LV_ALIGN_TOP_LEFT, 0, 870);
+    label(panel_card, "Page transition", &lv_font_montserrat_22, 0xF2F5F8);
+    lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
+                 LV_ALIGN_TOP_LEFT, 0, 780);
 
-    display_transition_label = label(body, page_transition_label_text(),
+    display_transition_label = label(panel_card, page_transition_label_text(),
                                      &lv_font_montserrat_18, 0x9AA4AF);
-    lv_obj_align(display_transition_label, LV_ALIGN_TOP_LEFT, 0, 908);
+    lv_obj_align(display_transition_label, LV_ALIGN_TOP_LEFT, 0, 818);
 
     button_w = (content_w - button_gap * 2) / 3;
-    display_transition_btn[0] = command_button(body, 0, 968, button_w, "Off",
+    display_transition_btn[0] = command_button(panel_card, 0, 878, button_w, "Off",
                                                0x9AA4AF);
     lv_obj_add_event_cb(display_transition_btn[0],
                         display_transition_event_cb, LV_EVENT_CLICKED,
                         (void *)"off");
-    display_transition_btn[1] = command_button(body, button_w + button_gap,
-                                               968, button_w, "Fade",
+    display_transition_btn[1] = command_button(panel_card, button_w + button_gap,
+                                               878, button_w, "Fade",
                                                0x3DA5FF);
     lv_obj_add_event_cb(display_transition_btn[1],
                         display_transition_event_cb, LV_EVENT_CLICKED,
                         (void *)"fade");
-    display_transition_btn[2] = command_button(body,
+    display_transition_btn[2] = command_button(panel_card,
                                                (button_w + button_gap) * 2,
-                                               968, button_w, "Left",
+                                               878, button_w, "Left",
                                                0x3DA5FF);
     lv_obj_add_event_cb(display_transition_btn[2],
                         display_transition_event_cb, LV_EVENT_CLICKED,
                         (void *)"slide_left");
-    display_transition_btn[3] = command_button(body, 0, 1034, button_w, "Right",
+    display_transition_btn[3] = command_button(panel_card, 0, 1034, button_w, "Right",
                                                0x3DA5FF);
     lv_obj_add_event_cb(display_transition_btn[3],
                         display_transition_event_cb, LV_EVENT_CLICKED,
                         (void *)"slide_right");
-    display_transition_btn[4] = command_button(body, button_w + button_gap,
+    display_transition_btn[4] = command_button(panel_card, button_w + button_gap,
                                                1034, button_w, "Up",
                                                0x3DA5FF);
     lv_obj_add_event_cb(display_transition_btn[4],
                         display_transition_event_cb, LV_EVENT_CLICKED,
                         (void *)"slide_up");
-    display_transition_btn[5] = command_button(body,
+    display_transition_btn[5] = command_button(panel_card,
                                                (button_w + button_gap) * 2,
                                                1034, button_w, "Cover",
                                                0x3DA5FF);
@@ -13857,40 +14005,40 @@ static void create_display_page(lv_obj_t *scr)
                         (void *)"cover");
     display_update_transition_controls();
 
-    label(body, "Screen timeout", &lv_font_montserrat_22, 0xF2F5F8);
-    lv_obj_align(lv_obj_get_child(body, lv_obj_get_child_count(body) - 1),
+    label(panel_card, "Screen timeout", &lv_font_montserrat_22, 0xF2F5F8);
+    lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
                  LV_ALIGN_TOP_LEFT, 0, 1120);
 
     display_timeout_load_pref();
-    display_timeout_label = label(body, display_timeout_label_text(display_timeout_s),
+    display_timeout_label = label(panel_card, display_timeout_label_text(display_timeout_s),
                                   &lv_font_montserrat_18, 0x25C281);
     lv_obj_align(display_timeout_label, LV_ALIGN_TOP_LEFT, 0, 1158);
 
     button_w = (content_w - button_gap * 2) / 3;
-    display_timeout_btn[0] = command_button(body, 0, 1218, button_w, "5 sec",
+    display_timeout_btn[0] = command_button(panel_card, 0, 1218, button_w, "5 sec",
                                             0x25C281);
     lv_obj_add_event_cb(display_timeout_btn[0],
                         display_timeout_event_cb, LV_EVENT_CLICKED,
                         (void *)(intptr_t)5);
-    display_timeout_btn[1] = command_button(body, button_w + button_gap,
+    display_timeout_btn[1] = command_button(panel_card, button_w + button_gap,
                                             1218, button_w, "10 sec",
                                             0x25C281);
     lv_obj_add_event_cb(display_timeout_btn[1],
                         display_timeout_event_cb, LV_EVENT_CLICKED,
                         (void *)(intptr_t)10);
-    display_timeout_btn[2] = command_button(body,
+    display_timeout_btn[2] = command_button(panel_card,
                                             (button_w + button_gap) * 2,
                                             1218, button_w, "30 sec",
                                             0x25C281);
     lv_obj_add_event_cb(display_timeout_btn[2],
                         display_timeout_event_cb, LV_EVENT_CLICKED,
                         (void *)(intptr_t)30);
-    display_timeout_btn[3] = command_button(body, 0, 1284, button_w, "60 sec",
+    display_timeout_btn[3] = command_button(panel_card, 0, 1284, button_w, "60 sec",
                                             0x25C281);
     lv_obj_add_event_cb(display_timeout_btn[3],
                         display_timeout_event_cb, LV_EVENT_CLICKED,
                         (void *)(intptr_t)60);
-    display_timeout_btn[4] = command_button(body, button_w + button_gap,
+    display_timeout_btn[4] = command_button(panel_card, button_w + button_gap,
                                             1284, button_w, "Never",
                                             0x9AA4AF);
     lv_obj_add_event_cb(display_timeout_btn[4],
@@ -13932,49 +14080,27 @@ static void create_settings_page(lv_obj_t *scr)
 
 static void create_about_page(lv_obj_t *scr)
 {
-    char os[96];
-    char kernel[80];
-    char eth[96];
-    char wifi[96];
-    uint32_t color;
-    int body_y = page_content_top_y(154);
-    int side_gap = display_orientation_is_landscape() ? 44 : 0;
-
-    create_header(scr, "About");
-    lv_obj_t *body = scroll_panel(scr, 24, body_y, page_body_width(),
-                                  page_body_height_from(154));
-    lv_obj_set_style_bg_color(body, lv_color_hex(0x101418), 0);
-
-    read_os_pretty(os, sizeof(os));
-    read_kernel_release(kernel, sizeof(kernel));
+    char os[96], kernel[80], eth[96], wifi[96]; uint32_t color;
+    ui_create_header(scr, "About");
+    lv_obj_t *body = v4_body(scr), *device, *software;
+    v4_pair(body, 50, 500, &device, &software);
+    read_os_pretty(os, sizeof(os)); read_kernel_release(kernel, sizeof(kernel));
     read_iface_state(NET_ETH_IFACE, eth, sizeof(eth), &color);
     read_iface_state(NET_WIFI_IFACE, wifi, sizeof(wifi), &color);
-
-    info_row_with_side_gap(body, 8, "Device", "LILYGO T-Display K230",
-                           0xF2F5F8, side_gap);
-    info_row_with_side_gap(body, 62, "Board", "kendryte k230 canmv v3",
-                           0xF2F5F8, side_gap);
-    info_row_with_side_gap(body, 116, "Software version",
-                           K230_PHONE_UI_VERSION, 0x22D3EE, side_gap);
-    info_row_with_side_gap(body, 170, "Build date/time",
-                           K230_PHONE_UI_BUILD_TIME, 0xF5A524, side_gap);
-    info_row_with_side_gap(body, 224, "Source revision",
-                           K230_PHONE_UI_GIT_DESCRIBE, 0x94A3B8, side_gap);
-    info_row_with_side_gap(body, 278, "OS", os, 0x3DA5FF, side_gap);
-    info_row_with_side_gap(body, 332, "Kernel", kernel, 0xF2F5F8, side_gap);
-    info_row_with_side_gap(body, 386, "Panel", "RM69A10 568x1232",
-                           0x25C281, side_gap);
-    info_row_with_side_gap(body, 440, "Touch", "GT9895", 0x25C281,
-                           side_gap);
-    info_row_with_side_gap(body, 494, "Camera", "GC2093",
-                           has_video_node() ? 0x25C281 : 0xF5A524,
-                           side_gap);
-    info_row_with_side_gap(body, 548, "Ethernet", eth, 0x25C281,
-                           side_gap);
-    info_row_with_side_gap(body, 602, "WiFi", wifi,
-                           path_exists("/sys/class/net/" NET_WIFI_IFACE) ?
-                           0x25C281 : 0x9AA4AF, side_gap);
-
+    v4_text(device, "Device information", 0, &lv_font_montserrat_24, 0xF2F5F8);
+    v4_value(device, 48, "Device", "LILYGO T-Display K230");
+    v4_value(device, 118, "Board", "kendryte k230 canmv v3");
+    v4_value(device, 188, "Panel", "RM69A10 568 x 1232");
+    v4_value(device, 258, "Touch", "GT9895");
+    v4_value(device, 328, "Camera", has_video_node() ? "GC2093" : ui_tr("Missing"));
+    v4_value(device, 398, "Ethernet", ui_tr(eth));
+    v4_value(device, 468, "Wi-Fi", ui_tr(wifi));
+    v4_text(software, "Software and build", 0, &lv_font_montserrat_24, 0xF2F5F8);
+    v4_value(software, 48, "Software version", K230_PHONE_UI_VERSION);
+    v4_value(software, 118, "Source revision", K230_PHONE_UI_GIT_DESCRIBE);
+    v4_value(software, 188, "Build date/time", K230_PHONE_UI_BUILD_TIME);
+    v4_value(software, 258, "OS", os);
+    v4_value(software, 328, "Kernel", kernel);
 }
 
 static void create_placeholder_page(lv_obj_t *scr, const char *title, const char *state,
@@ -14575,6 +14701,8 @@ static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
                     page_name(page));
 #else
     lv_obj_clean(scr);
+    /* HA owns its panel background; other pages retain the stage wallpaper. */
+    lv_obj_set_style_bg_opa(scr, page == PAGE_HOME_ASSISTANT ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
 
     switch(page) {
     case PAGE_HOME:
@@ -14603,6 +14731,9 @@ static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
         break;
     case PAGE_NRF52840_DFU:
         ui_nrf52840_dfu_create(scr);
+        break;
+    case PAGE_ONLINE_MUSIC:
+        ui_online_music_create(scr);
         break;
     case PAGE_MUSIC:
         ui_music_create(scr);
@@ -14748,6 +14879,9 @@ static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
     case PAGE_XIAOZHI:
         ui_xiaozhi_create(scr);
         break;
+    case PAGE_HOME_ASSISTANT:
+        ui_home_assistant_create(scr);
+        break;
     case PAGE_PICOCLAW:
         ui_picoclaw_create(scr);
         break;
@@ -14879,8 +15013,52 @@ static void page_smoke_test_timer_cb(lv_timer_t *timer)
 }
 #endif
 
-int main(void)
+#if K230_PAGE_SMOKE_TEST
+/* Fullswitch-only native capture: exercise real-time animation with the same
+ * RGB buffer/PNG encoder as the Launcher screenshot action, without a toast. */
+/* Test executable only: navigation uses the same real pages and lifecycle.
+ * Screenshots are requested with the existing Screenshot/SIGUSR1 action. */
+static void layout_v4_test_navigation(lv_timer_t *timer)
 {
+    ui_online_music_test_tick();
+    (void)timer;
+    FILE *fp = fopen("/tmp/k230_layout_v4_command", "r");
+    if(!fp) return;
+    int index = -1, theme = -1, rotation = -1;
+    int n = fscanf(fp, "%d %d %d", &index, &theme, &rotation); fclose(fp);
+    unlink("/tmp/k230_layout_v4_command");
+    static const page_id_t pages[] = {PAGE_WIFI, PAGE_RTSP, PAGE_ABOUT, PAGE_DISPLAY,
+        PAGE_BATTERY, PAGE_SYSTEM, PAGE_BLE, PAGE_ETHERNET, PAGE_SENSORS,
+        PAGE_WEATHER, PAGE_NOTIFICATION_SETTINGS, PAGE_AUDIO_SETTINGS,
+        PAGE_HOME, PAGE_SETTINGS, PAGE_HOME_ASSISTANT, PAGE_ONLINE_MUSIC};
+    if(n < 2 || index < 0 || index >= (int)(sizeof(pages)/sizeof(pages[0]))) return;
+    if(theme >= 0 && theme < UI_THEME_COUNT) ui_theme_apply(theme);
+    if(n == 3 && (rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270) && rotation != display_rotation_degrees) app_set_display_rotation_degrees(rotation);
+    app_nav_to_settings_page(pages[index]);
+    touch_trace_log("LAYOUT_V4_NAV index=%d page=%s theme=%d rotation=%d", index, page_name(pages[index]), ui_theme_current(), display_rotation_degrees);
+}
+
+static uint32_t minecraft_capture_start;
+static unsigned minecraft_capture_frame;
+static void minecraft_ui_capture(lv_timer_t *timer)
+{
+    char path[256],error[160];
+    uint32_t elapsed=lv_tick_get()-minecraft_capture_start;
+    int rc=screenshot_save_current_frame(path,sizeof(path),error,sizeof(error));
+    touch_trace_log("MINECRAFT_CAPTURE frame=%u elapsed=%u result=%d path=%s",
+                    minecraft_capture_frame++,elapsed,rc,rc==0?path:error);
+    if(elapsed>=18000) {lv_timer_delete(timer);touch_trace_log("MINECRAFT_CAPTURE_COMPLETE");}
+}
+static void ha_ui_smoke_capture(lv_timer_t *timer)
+{
+    (void)timer;
+    app_take_screenshot();
+}
+#endif
+
+int main(int argc, char **argv)
+{
+    if(argc == 2 && !strcmp(argv[1], "--online-music-stream")) return om_stream_worker();
     lv_display_t *disp;
     char *drm_path;
     const char *input_dev;
@@ -14894,6 +15072,7 @@ int main(void)
     unlink(EDGE_BACK_LOG_PATH);
     signal(SIGINT, sig_handler);
     signal(SIGTERM, sig_handler);
+    signal(SIGUSR1, screenshot_signal_handler);
     setenv("K230_LVGL_DRM_STAGING", "1", 0);
     touch_trace_verbose = getenv("K230_TOUCH_TRACE_VERBOSE") &&
                           strcmp(getenv("K230_TOUCH_TRACE_VERBOSE"), "0") != 0;
@@ -14916,6 +15095,7 @@ int main(void)
     ui_fonts_init();
     ui_i18n_init();
     ui_weather_init();
+    om_init();
     ui_status_shade_init();
     ui_time_settings_apply_startup();
     ui_nrf52840_manager_startup();
@@ -14998,12 +15178,25 @@ int main(void)
     ui_extension_keyboard_register_indev();
     start_power_key_monitor();
 
-    render_page(PAGE_HOME, LV_SCREEN_LOAD_ANIM_NONE, 0);
+    render_page(getenv("K230_ONLINE_MUSIC_RESUME_UI") ? PAGE_ONLINE_MUSIC : PAGE_HOME, LV_SCREEN_LOAD_ANIM_NONE, 0);
+    unsetenv("K230_ONLINE_MUSIC_RESUME_UI");
     lv_timer_create(update_time_labels, 1000, NULL);
     lv_timer_create(status_bar_update, 3000, NULL);
     ui_wifi_autoconnect_start();
 #if K230_PAGE_SMOKE_TEST
-    if(getenv("K230_CELLULAR_FLOW_TEST") &&
+    if(getenv("K230_LAYOUT_V4_TEST")) {
+        lv_timer_create(layout_v4_test_navigation, 200, NULL);
+    } else if(getenv("K230_MINECRAFT_UI_TEST")) {
+        ui_theme_apply(UI_THEME_MINECRAFT);
+        minecraft_capture_start=lv_tick_get();minecraft_capture_frame=0;
+        lv_timer_create(minecraft_ui_capture,120,NULL);
+    } else if(getenv("K230_HA_UI_TEST")) {
+        app_nav_to_page(PAGE_HOME_ASSISTANT);
+        if(strcmp(getenv("K230_HA_UI_TEST"), "server") == 0) ui_home_assistant_show_server();
+        touch_trace_log("HA_UI_TEST page=%s", getenv("K230_HA_UI_TEST"));
+        lv_timer_t *capture = lv_timer_create(ha_ui_smoke_capture, 2500, NULL);
+        if(capture) lv_timer_set_repeat_count(capture, 1);
+    } else if(getenv("K230_CELLULAR_FLOW_TEST") &&
        strcmp(getenv("K230_CELLULAR_FLOW_TEST"), "0") != 0) {
         touch_trace_log("CELLULAR_FLOW_TEST_START");
         render_page(PAGE_CELLULAR, LV_SCREEN_LOAD_ANIM_NONE, 0);
@@ -15047,6 +15240,10 @@ int main(void)
                             page_name(current_page));
         }
 
+        if(screenshot_requested) {
+            screenshot_requested = 0;
+            app_take_screenshot();
+        }
         edge_back_update_raw_hint();
         edge_back_consume_raw_pending();
         ui_status_shade_poll();

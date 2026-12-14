@@ -1,6 +1,9 @@
 #include "ui_icons.h"
 
 #include "ui_icon_assets.h"
+#include "ui_christmas.h"
+#include "ui_iphone_glass.h"
+#include "ui_retro_theme.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +18,7 @@ typedef struct icon_box_entry {
     lv_obj_t *outline;
     lv_obj_t *glyph;
     lv_obj_t *marker;
+    lv_obj_t *arrow;
     int semantic_index;
     int monochrome_glyph;
     bool settings_row;
@@ -23,8 +27,20 @@ typedef struct icon_box_entry {
 static icon_box_entry_t *icon_boxes;
 
 static const uint32_t icon_backgrounds[UI_THEME_COUNT] = {
-    0x1B2631, 0x182B41, 0xFFFFFF, 0xFAFFFC, 0xFFFBFD, 0xFFFBFD,
+    0x1B2631, 0x182B41, 0xFFFFFF, 0xFAFFFC, 0xFFFBFD, 0x1E4235, 0x647CB9, 0x2D6B80, 0xFFC34E, 0x201A2D, 0x6B815B, 0xFFFBFD,
 };
+
+static int christmas_index(int index, int settings)
+{
+    if(!settings) return index;
+    switch((page_id_t)index) {
+    case PAGE_WEATHER: return 2;
+    case PAGE_ETHERNET: return 0;
+    case PAGE_WIFI:
+    case PAGE_BLE: return 1;
+    default: return index;
+    }
+}
 
 static const uint32_t semantic_colors[UI_THEME_COUNT][6] = {
     {0x3DA5FF, 0x2563EB, 0x25C281, 0x94A3B8, 0x8B5CF6, 0xF59E0B},
@@ -32,6 +48,12 @@ static const uint32_t semantic_colors[UI_THEME_COUNT][6] = {
     {0x2E82D0, 0x336ED0, 0x167A58, 0x5B6C7D, 0x3A66A8, 0xB16A1E},
     {0x2B83C8, 0x3568C6, 0x22694B, 0x52705E, 0x3D7772, 0x9A6B24},
     {0xC34D82, 0x9857A1, 0xB63E78, 0x865E73, 0x9857A1, 0xB66A32},
+    {0xF4AFB8, 0x9FD5B5, 0xF1C778, 0x9FD5B5, 0xF4AFB8, 0xF1C778},
+    {0xF0F5FF, 0xF0F5FF, 0xF0F5FF, 0xF0F5FF, 0xF0F5FF, 0xF0F5FF},
+    {0xECFAFF, 0xECFAFF, 0xECFAFF, 0xECFAFF, 0xECFAFF, 0xECFAFF},
+    {0x754109, 0x842F21, 0x216237, 0x754109, 0x842F21, 0x216237},
+    {0xC4F45C, 0xBDA0EF, 0xFFA45C, 0xC4F45C, 0xBDA0EF, 0xFFA45C},
+    {0xE8F3D6, 0xFFE1A0, 0xE8F3D6, 0xE8F3D6, 0xFFE1A0, 0xE8F3D6},
     {0xC34D82, 0x9857A1, 0xB63E78, 0x865E73, 0x9857A1, 0xB66A32},
 };
 
@@ -53,7 +75,7 @@ static uint32_t icon_background_color(int theme)
 static void icon_box_apply_theme(lv_obj_t *box)
 {
     static const int radii[UI_THEME_COUNT] = {
-        4, LV_RADIUS_CIRCLE, 15, 22, LV_RADIUS_CIRCLE, LV_RADIUS_CIRCLE,
+        4, LV_RADIUS_CIRCLE, 15, 26, LV_RADIUS_CIRCLE, 24, 24, 24, 0, 0, 0, LV_RADIUS_CIRCLE,
     };
     int theme = ui_theme_current();
     lv_color_t accent = ui_theme_color(0x25C281);
@@ -143,6 +165,9 @@ static icon_box_entry_t *icon_box_track(lv_obj_t *box, int semantic_index,
         lv_obj_clear_flag(entry->outline,
                           LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     }
+    ui_christmas_icon(box, christmas_index(semantic_index, settings_row), settings_row);
+    ui_iphone_glass_surface(box, 1);
+    ui_retro_theme_icon(box, semantic_index, settings_row);
     entry->next = icon_boxes;
     icon_boxes = entry;
     lv_obj_add_event_cb(box, icon_box_deleted, LV_EVENT_DELETE, NULL);
@@ -152,6 +177,8 @@ static icon_box_entry_t *icon_box_track(lv_obj_t *box, int semantic_index,
 static const char *ui_icon_name_for_page(page_id_t page)
 {
     switch(page) {
+    case PAGE_HOME_ASSISTANT:
+        return "home_assistant";
     case PAGE_CAMERA:
         return "camera";
     case PAGE_QR_SCANNER:
@@ -282,6 +309,8 @@ static const char *ui_icon_name_for_page(page_id_t page)
 const char *ui_icon_path_for_page(page_id_t page)
 {
     switch(page) {
+    case PAGE_HOME_ASSISTANT:
+        return UI_ICON_FILE("home_assistant");
     case PAGE_CAMERA:
         return UI_ICON_FILE("camera");
     case PAGE_QR_SCANNER:
@@ -439,7 +468,7 @@ void ui_style_icon_box_for_page(lv_obj_t *box, int semantic_index)
                                            lv_color_hex(icon_background_color(theme)), 0);
             lv_obj_set_style_image_recolor_opa(entry->background,
                                                LV_OPA_COVER, 0);
-            if(theme == 4) {
+            if(theme == 4 || ui_retro_theme_active() || theme == UI_THEME_CHRISTMAS || (theme == UI_THEME_IPHONE_GLASS || theme == UI_THEME_LIQUID_GLASS)) {
                 lv_obj_add_flag(entry->background, LV_OBJ_FLAG_HIDDEN);
             } else {
                 lv_obj_clear_flag(entry->background, LV_OBJ_FLAG_HIDDEN);
@@ -453,7 +482,7 @@ void ui_style_icon_box_for_page(lv_obj_t *box, int semantic_index)
                                            accent, 0);
             lv_obj_set_style_image_recolor_opa(entry->outline,
                                                LV_OPA_COVER, 0);
-            lv_obj_clear_flag(entry->outline, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_flag(entry->outline, LV_OBJ_FLAG_HIDDEN, ui_retro_theme_active() || theme == UI_THEME_CHRISTMAS || (theme == UI_THEME_IPHONE_GLASS || theme == UI_THEME_LIQUID_GLASS));
             lv_obj_center(entry->outline);
     }
 }
@@ -463,7 +492,7 @@ static void settings_icon_box_apply_theme(lv_obj_t *box)
     lv_obj_set_style_radius(box, 16, 0);
     ui_theme_set_bg_fixed(box,
                           lv_color_hex(icon_background_color(ui_theme_current())), 0);
-    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_opa(box, ui_theme_current() == UI_THEME_CHRISTMAS ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(box, 0, 0);
     lv_obj_set_style_outline_width(box, 0, 0);
     lv_obj_set_style_shadow_width(box, 0, 0);
@@ -499,7 +528,7 @@ void ui_icons_apply_theme(void)
                     lv_color_hex(icon_background_color(theme)), 0);
                 lv_obj_set_style_image_recolor_opa(entry->background,
                                                    LV_OPA_COVER, 0);
-                if(theme == 4) {
+                if(theme == 4 || ui_retro_theme_active() || theme == UI_THEME_CHRISTMAS || (theme == UI_THEME_IPHONE_GLASS || theme == UI_THEME_LIQUID_GLASS)) {
                     lv_obj_add_flag(entry->background, LV_OBJ_FLAG_HIDDEN);
                 } else {
                     lv_obj_clear_flag(entry->background, LV_OBJ_FLAG_HIDDEN);
@@ -513,18 +542,25 @@ void ui_icons_apply_theme(void)
                     accent, 0);
                 lv_obj_set_style_image_recolor_opa(entry->outline,
                                                    LV_OPA_COVER, 0);
-                lv_obj_clear_flag(entry->outline, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_set_flag(entry->outline, LV_OBJ_FLAG_HIDDEN, ui_retro_theme_active() || theme == UI_THEME_CHRISTMAS || (theme == UI_THEME_IPHONE_GLASS || theme == UI_THEME_LIQUID_GLASS));
                 lv_obj_center(entry->outline);
             }
             {
                 if(entry->glyph && entry->monochrome_glyph) {
                     lv_obj_set_style_image_recolor(entry->glyph,
-                        lv_color_hex(ui_icon_semantic_color(
-                                         entry->semantic_index)), 0);
+                        lv_color_hex(theme == UI_THEME_CHRISTMAS ?
+                            ui_christmas_ink(christmas_index(entry->semantic_index, entry->settings_row)) :
+                            ui_icon_semantic_color(entry->semantic_index)), 0);
                     lv_obj_set_style_image_recolor_opa(entry->glyph,
                                                        LV_OPA_COVER, 0);
                 }
+                if(entry->arrow) {
+                    lv_obj_set_style_text_color(entry->arrow,
+                        lv_color_hex(theme == UI_THEME_CHRISTMAS ?
+                            ui_christmas_ink(christmas_index(entry->semantic_index, 1)) : 0x9AA4AF), 0);
+                }
                 if(entry->marker) {
+                    lv_obj_set_flag(entry->marker, LV_OBJ_FLAG_HIDDEN, ui_retro_theme_active() || theme == UI_THEME_CHRISTMAS || (theme == UI_THEME_IPHONE_GLASS || theme == UI_THEME_LIQUID_GLASS));
                     lv_obj_set_style_bg_color(
                         entry->marker,
                         lv_color_hex(ui_icon_semantic_color(entry->semantic_index)),
@@ -538,6 +574,16 @@ void ui_icons_apply_theme(void)
     }
 }
 
+void ui_style_settings_arrow(lv_obj_t *box, lv_obj_t *arrow)
+{
+    icon_box_entry_t *entry = icon_box_find(box);
+    if(!entry) return;
+    entry->arrow = arrow;
+    if(ui_theme_current() == UI_THEME_CHRISTMAS)
+        lv_obj_set_style_text_color(arrow,
+            lv_color_hex(ui_christmas_ink(christmas_index(entry->semantic_index, 1))), 0);
+}
+
 uint32_t ui_icon_semantic_color(int index)
 {
     int theme = ui_theme_current();
@@ -548,6 +594,8 @@ uint32_t ui_icon_semantic_color(int index)
     if(index < 0) {
         index = -index;
     }
+    if(theme == UI_THEME_CHRISTMAS) return ui_christmas_ink(index);
+    if(ui_retro_theme_active()) return ui_retro_theme_ink(index);
     return theme == UI_THEME_CUSTOM ? ui_theme_semantic_color(index) :
            semantic_colors[theme][index % 6];
 }
@@ -574,6 +622,7 @@ static lv_obj_t *icon_add_semantic_marker(lv_obj_t *parent, uint32_t color)
         marker, lv_color_hex(icon_background_color(theme)), 0);
     lv_obj_set_style_radius(marker, LV_RADIUS_CIRCLE, 0);
     lv_obj_clear_flag(marker, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flag(marker, LV_OBJ_FLAG_HIDDEN, ui_retro_theme_active() || theme == UI_THEME_CHRISTMAS || (theme == UI_THEME_IPHONE_GLASS || theme == UI_THEME_LIQUID_GLASS));
     return marker;
 }
 
@@ -594,6 +643,10 @@ lv_obj_t *ui_create_page_icon(lv_obj_t *parent, page_id_t page,
                               const lv_font_t *fallback_font,
                               uint32_t fallback_color, int icon_px)
 {
+    icon_box_entry_t *entry = icon_box_find(parent);
+    if(ui_theme_current() == UI_THEME_CHRISTMAS && entry) {
+        fallback_color = ui_christmas_ink(christmas_index(entry->semantic_index, entry->settings_row));
+    }
     const char *name = ui_icon_name_for_page(page);
     const lv_image_dsc_t *asset =
         name ? ui_icon_asset_for_name_size(name, icon_px) : NULL;

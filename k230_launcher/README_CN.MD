@@ -137,6 +137,8 @@ launcher 可以将当前屏幕保存为 PNG 文件，保存目录为 `/root/scre
 
 需要导出截图时，打开 MTP app，将 SD 卡根目录暴露给电脑，然后从 `/root/screenshots` 拷贝图片。
 
+通过 SSH 可运行 `kill -USR1 $(pidof k230_phone_ui)`，调用同一截图流程保存当前页面。
+
 ## 用户数据目录
 
 Launcher 会使用设备上的这些目录：

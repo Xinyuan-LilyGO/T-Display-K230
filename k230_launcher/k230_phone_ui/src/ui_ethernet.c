@@ -1,3 +1,4 @@
+#include "ui_layout_v4.h"
 #include "ui_theme.h"
 
 #include "ui_ethernet.h"
@@ -429,7 +430,7 @@ static void ethernet_update_config_ui(void)
     }
     if(eth_apply_btn) {
         lv_obj_set_pos(eth_apply_btn, 0,
-                       strcmp(config.mode, ETH_MODE_STATIC) == 0 ? 796 : 520);
+                       strcmp(config.mode, ETH_MODE_STATIC) == 0 ? 398 : 122);
         lv_obj_clear_state(eth_apply_btn, LV_STATE_DISABLED);
         if(busy) {
             lv_obj_add_state(eth_apply_btn, LV_STATE_DISABLED);
@@ -437,7 +438,7 @@ static void ethernet_update_config_ui(void)
     }
     if(eth_status_label) {
         lv_obj_align(eth_status_label, LV_ALIGN_TOP_LEFT, 0,
-                     strcmp(config.mode, ETH_MODE_STATIC) == 0 ? 868 : 592);
+                     strcmp(config.mode, ETH_MODE_STATIC) == 0 ? 470 : 194);
     }
 }
 
@@ -691,7 +692,7 @@ static lv_obj_t *ethernet_field_row(lv_obj_t *parent, int y,
     lv_obj_t *label_obj;
     lv_obj_t *value;
     lv_obj_t *edit;
-    int row_w = ui_fit_width(parent, 0, ui_inner_width());
+    int row_w = ui_safe_content_width(parent, 488);
     int value_w = row_w - 210;
 
     if(value_w < 150) {
@@ -746,82 +747,82 @@ void ui_ethernet_create(lv_obj_t *scr)
 
     ui_create_header(scr, "Ethernet");
 
-    body = ui_scroll_panel(scr, body_x, body_y, body_w,
-                           ui_body_height(154));
-    lv_obj_set_style_bg_color(body, lv_color_hex(0x101418), 0);
-
-    title = ui_label(body, "Wired connection", &lv_font_montserrat_24, 0xF2F5F8);
+    lv_obj_t *page = v4_body(scr), *link;
+    v4_pair(page, 50, 440, &link, &body);
+    body_w = lv_obj_get_width(body); inner_w = body_w - 42;
+    btn_w = (inner_w - 16) / 2;
+    title = ui_label(link, "Wired connection", &lv_font_montserrat_24, 0xF2F5F8);
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
 
-    subtitle = ui_label(body, "DHCP or manual IPv4 settings",
+    subtitle = ui_label(link, "DHCP or manual IPv4 settings",
                         &lv_font_montserrat_16, 0x9AA4AF);
     lv_obj_set_width(subtitle, inner_w);
-    lv_label_set_long_mode(subtitle, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(subtitle, LV_LABEL_LONG_WRAP);
     lv_obj_align(subtitle, LV_ALIGN_TOP_LEFT, 0, 34);
 
-    eth_state_label = ui_label(body, "--", &lv_font_montserrat_22, 0x9AA4AF);
+    eth_state_label = ui_label(link, "--", &lv_font_montserrat_22, 0x9AA4AF);
     lv_obj_set_width(eth_state_label, inner_w);
-    lv_label_set_long_mode(eth_state_label, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(eth_state_label, LV_LABEL_LONG_WRAP);
     lv_obj_align(eth_state_label, LV_ALIGN_TOP_LEFT, 0, 72);
 
-    network_title = ui_label(body, "Current link", &lv_font_montserrat_20,
+    network_title = ui_label(link, "Current link", &lv_font_montserrat_20,
                              0xF2F5F8);
     lv_obj_align(network_title, LV_ALIGN_TOP_LEFT, 0, 126);
 
-    ui_info_row(body, 164, "Interface", NET_ETH_IFACE, 0xF2F5F8);
+    ui_info_row(link, 164, "Interface", NET_ETH_IFACE, 0xF2F5F8);
 
-    eth_ip_label = ui_label(body, "--", &lv_font_montserrat_20, 0x25C281);
+    eth_ip_label = ui_label(link, "--", &lv_font_montserrat_20, 0x25C281);
     lv_obj_set_width(eth_ip_label, inner_w - 170);
-    lv_label_set_long_mode(eth_ip_label, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(eth_ip_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(eth_ip_label, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_align(eth_ip_label, LV_ALIGN_TOP_RIGHT, 0, 218);
-    label_obj = ui_label(body, "IPv4", &lv_font_montserrat_18, 0x9AA4AF);
+    label_obj = ui_label(link, "IPv4", &lv_font_montserrat_18, 0x9AA4AF);
     lv_obj_align(label_obj, LV_ALIGN_TOP_LEFT, 0, 220);
 
-    eth_carrier_label = ui_label(body, "--", &lv_font_montserrat_20, 0x9AA4AF);
+    eth_carrier_label = ui_label(link, "--", &lv_font_montserrat_20, 0x9AA4AF);
     lv_obj_set_width(eth_carrier_label, inner_w - 170);
-    lv_label_set_long_mode(eth_carrier_label, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(eth_carrier_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(eth_carrier_label, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_align(eth_carrier_label, LV_ALIGN_TOP_RIGHT, 0, 272);
-    label_obj = ui_label(body, "Link", &lv_font_montserrat_18, 0x9AA4AF);
+    label_obj = ui_label(link, "Link", &lv_font_montserrat_18, 0x9AA4AF);
     lv_obj_align(label_obj, LV_ALIGN_TOP_LEFT, 0, 274);
 
-    eth_mac_label = ui_label(body, "--", &lv_font_montserrat_18, 0xF2F5F8);
+    eth_mac_label = ui_label(link, "--", &lv_font_montserrat_18, 0xF2F5F8);
     lv_obj_set_width(eth_mac_label, inner_w - 170);
-    lv_label_set_long_mode(eth_mac_label, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(eth_mac_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(eth_mac_label, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_align(eth_mac_label, LV_ALIGN_TOP_RIGHT, 0, 328);
-    label_obj = ui_label(body, "MAC", &lv_font_montserrat_18, 0x9AA4AF);
+    label_obj = ui_label(link, "MAC", &lv_font_montserrat_18, 0x9AA4AF);
     lv_obj_align(label_obj, LV_ALIGN_TOP_LEFT, 0, 330);
 
     config_title = ui_label(body, "IP assignment", &lv_font_montserrat_20,
                             0xF2F5F8);
-    lv_obj_align(config_title, LV_ALIGN_TOP_LEFT, 0, 398);
+    lv_obj_align(config_title, LV_ALIGN_TOP_LEFT, 0, 0);
 
     eth_mode_label = ui_label(body, "--", &lv_font_montserrat_18, 0x25C281);
     lv_obj_set_width(eth_mode_label, inner_w - 180);
-    lv_label_set_long_mode(eth_mode_label, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(eth_mode_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(eth_mode_label, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_align(eth_mode_label, LV_ALIGN_TOP_RIGHT, 0, 400);
+    lv_obj_align(eth_mode_label, LV_ALIGN_TOP_RIGHT, 0, 2);
 
-    eth_mode_dhcp_btn = ui_command_button(body, 0, 442, btn_w, "DHCP",
+    eth_mode_dhcp_btn = ui_command_button(body, 0, 44, btn_w, "DHCP",
                                           0x3DA5FF);
     lv_obj_set_height(eth_mode_dhcp_btn, 52);
     lv_obj_add_event_cb(eth_mode_dhcp_btn, ethernet_mode_event_cb,
                         LV_EVENT_CLICKED, (void *)ETH_MODE_DHCP);
 
-    eth_mode_static_btn = ui_command_button(body, btn_w + 16, 442, btn_w,
+    eth_mode_static_btn = ui_command_button(body, btn_w + 16, 44, btn_w,
                                             "Static IP", 0x25C281);
     lv_obj_set_height(eth_mode_static_btn, 52);
     lv_obj_add_event_cb(eth_mode_static_btn, ethernet_mode_event_cb,
                         LV_EVENT_CLICKED, (void *)ETH_MODE_STATIC);
 
-    ethernet_field_row(body, 520, ETH_FIELD_IP, "IP address");
-    ethernet_field_row(body, 584, ETH_FIELD_NETMASK, "Netmask");
-    ethernet_field_row(body, 648, ETH_FIELD_GATEWAY, "Gateway");
-    ethernet_field_row(body, 712, ETH_FIELD_DNS, "DNS server");
+    ethernet_field_row(body, 122, ETH_FIELD_IP, "IP address");
+    ethernet_field_row(body, 186, ETH_FIELD_NETMASK, "Netmask");
+    ethernet_field_row(body, 250, ETH_FIELD_GATEWAY, "Gateway");
+    ethernet_field_row(body, 314, ETH_FIELD_DNS, "DNS server");
 
-    eth_apply_btn = ui_command_button(body, 0, 796, inner_w,
+    eth_apply_btn = ui_command_button(body, 0, 398, inner_w,
                                       "Apply settings", 0x25C281);
     lv_obj_set_height(eth_apply_btn, 56);
     lv_obj_set_style_radius(eth_apply_btn, 12, 0);
@@ -831,8 +832,8 @@ void ui_ethernet_create(lv_obj_t *scr)
     eth_status_label = ui_label(body, "Ready", &lv_font_montserrat_16,
                                 0x9AA4AF);
     lv_obj_set_width(eth_status_label, inner_w);
-    lv_label_set_long_mode(eth_status_label, LV_LABEL_LONG_DOT);
-    lv_obj_align(eth_status_label, LV_ALIGN_TOP_LEFT, 0, 868);
+    lv_label_set_long_mode(eth_status_label, LV_LABEL_LONG_WRAP);
+    lv_obj_align(eth_status_label, LV_ALIGN_TOP_LEFT, 0, 470);
 
     eth_timer = lv_timer_create(ethernet_timer_cb, 1000, NULL);
     ethernet_update_config_ui();

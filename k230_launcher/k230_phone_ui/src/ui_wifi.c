@@ -1,3 +1,4 @@
+#include "ui_layout_v4.h"
 #include "ui_theme.h"
 
 #include "ui_wifi.h"
@@ -76,6 +77,9 @@ static int wifi_dialog_encrypted;
 static uint64_t wifi_last_scan_us;
 
 static lv_obj_t *wifi_switch_obj;
+static lv_obj_t *wifi_rescan_btn;
+static lv_obj_t *wifi_ssid_label;
+
 static lv_obj_t *wifi_state_label;
 static lv_obj_t *wifi_ip_label;
 static lv_obj_t *wifi_status_label;
@@ -655,17 +659,21 @@ static int wifi_read_runtime_config(char *ssid, size_t ssid_len,
     return 0;
 }
 
-static int wifi_wpa_completed(void)
+static int wifi_wpa_status(char *ssid, size_t ssid_len)
 {
-    char cmd[160];
-    char state[32];
-
-    snprintf(cmd, sizeof(cmd),
-             "wpa_cli -i %s status 2>/dev/null | sed -n 's/^wpa_state=//p'",
-             NET_WIFI_IFACE);
-    return ui_read_cmd_first_line(cmd, state, sizeof(state)) == 0 &&
-           strcmp(state, "COMPLETED") == 0;
+    char line[256]; int completed = 0;
+    FILE *fp = popen("wpa_cli -i " NET_WIFI_IFACE " status 2>/dev/null", "r");
+    if(ssid && ssid_len) ssid[0] = '\0';
+    if(!fp) return 0;
+    while(fgets(line, sizeof(line), fp)) {
+        ui_trim_text(line);
+        if(strcmp(line, "wpa_state=COMPLETED") == 0) completed = 1;
+        if(ssid && ssid_len && strncmp(line, "ssid=", 5) == 0) snprintf(ssid, ssid_len, "%s", line + 5);
+    }
+    pclose(fp); return completed;
 }
+
+static int wifi_wpa_completed(void) { return wifi_wpa_status(NULL, 0); }
 
 static void wifi_scan_store_ap(wifi_ap_info_t *list, int *count,
                                const wifi_ap_info_t *ap)
@@ -973,7 +981,15 @@ static void wifi_update_page(void)
     connect_busy = wifi_connect_busy;
     snprintf(status, sizeof(status), "%s", wifi_status_text);
     pthread_mutex_unlock(&wifi_lock);
+    if(strstr(status, "networks found")) snprintf(status, sizeof(status), "%d %s", count, ui_tr("networks found"));
 
+    char wifi_connected_ssid[NET_SSID_MAX] = "";
+    int connected = enabled && ip_valid && wifi_wpa_status(wifi_connected_ssid, sizeof(wifi_connected_ssid));
+    if(wifi_ssid_label) lv_label_set_text(wifi_ssid_label, connected && wifi_connected_ssid[0] ? wifi_connected_ssid : ui_tr(enabled ? "Not connected" : "Wi-Fi off"));
+    if(wifi_rescan_btn) {
+        if(!enabled || scan_busy || connect_busy) lv_obj_add_state(wifi_rescan_btn, LV_STATE_DISABLED);
+        else lv_obj_remove_state(wifi_rescan_btn, LV_STATE_DISABLED);
+    }
     if(wifi_switch_obj) {
         if(enabled) {
             lv_obj_add_state(wifi_switch_obj, LV_STATE_CHECKED);
@@ -983,12 +999,14 @@ static void wifi_update_page(void)
     }
 
     if(wifi_state_label) {
-        lv_label_set_text(wifi_state_label, enabled ? ui_tr(state) : ui_tr("Off"));
+        lv_label_set_text(wifi_state_label, enabled ? ui_tr(connected ? "Connected" : state) : ui_tr("Off"));
         lv_obj_set_style_text_color(wifi_state_label,
                                     lv_color_hex(enabled ? color : 0x9AA4AF), 0);
     }
     if(wifi_ip_label) {
-        lv_label_set_text(wifi_ip_label, enabled && ip_valid ? ip : "--");
+        char address[80];
+        snprintf(address, sizeof(address), "IPv4: %s", enabled && ip_valid ? ip : "--");
+        lv_label_set_text(wifi_ip_label, address);
     }
     if(wifi_status_label) {
         if(!enabled) {
@@ -1067,6 +1085,9 @@ static void wifi_update_page(void)
                          aps[i].security[0] ? aps[i].security : ui_tr("Open"),
                          saved[i] ? ui_tr("  Saved") : "");
             }
+            if(connected && strcmp(aps[i].ssid, wifi_connected_ssid) == 0) {
+                size_t n = strlen(meta); snprintf(meta + n, sizeof(meta) - n, " · %s", ui_tr("Connected"));
+            }
             lv_label_set_text(wifi_ap_meta[i], meta);
             row_color = i == selected ? 0x1E3A2F : 0x151B22;
             lv_obj_set_style_bg_color(wifi_ap_btn[i], lv_color_hex(row_color), 0);
@@ -1081,10 +1102,10 @@ static void wifi_update_page(void)
                                             lv_color_hex(0x64748B), 0);
             }
             lv_label_set_text(wifi_ap_title[i], i == 0 ?
-                              (enabled ? ui_tr("No networks") :
+                              (enabled ? ui_tr(scan_busy ? "Scanning..." : "No networks") :
                                ui_tr("Wi-Fi off")) : "");
             lv_label_set_text(wifi_ap_meta[i], i == 0 ?
-                              (enabled ? ui_tr("Scanning every 5 seconds") :
+                              (enabled ? ui_tr(status) :
                                "") : "");
             lv_obj_set_style_bg_color(wifi_ap_btn[i], lv_color_hex(0x151B22), 0);
             if(i > 0) {
@@ -1659,6 +1680,7 @@ void ui_wifi_cleanup(void)
         lv_timer_delete(wifi_timer);
         wifi_timer = NULL;
     }
+    wifi_rescan_btn = NULL; wifi_ssid_label = NULL;
     wifi_switch_obj = NULL;
     wifi_state_label = NULL;
     wifi_ip_label = NULL;
@@ -1672,6 +1694,11 @@ void ui_wifi_cleanup(void)
     memset(wifi_ap_meta, 0, sizeof(wifi_ap_meta));
 }
 
+static void wifi_rescan_event_cb(lv_event_t *event)
+{
+    (void)event; wifi_start_scan(1); wifi_update_page();
+}
+
 void ui_wifi_create(lv_obj_t *scr)
 {
     lv_obj_t *body;
@@ -1683,29 +1710,19 @@ void ui_wifi_create(lv_obj_t *scr)
     int landscape = ui_is_landscape();
     int panel_x = ui_page_side_margin();
     int panel_w = ui_screen_width() - panel_x * 2;
-    int row_x = landscape ? 12 : 0;
+    int row_x = 0;
     int list_y = 228;
     int list_h = landscape ?
                  ui_screen_height() - ui_page_top_y(144) - list_y - 24 : 810;
     int enabled;
 
-    if(panel_w < 520) {
-        panel_w = 520;
-    }
-    if(list_h < 240) {
-        list_h = 240;
-    }
-
     ui_create_header(scr, "Wi-Fi");
-
-    body = ui_page_body(scr, 144);
-
-    summary = ui_panel(body, panel_x, 0, panel_w, 204);
-    lv_obj_set_style_bg_color(summary, lv_color_hex(0x101820), 0);
-
-    title = ui_label(summary, "Wi-Fi", &lv_font_montserrat_24, 0xF2F5F8);
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
-
+    body = v4_body(scr);
+    v4_pair(body, 40, 300, &summary, &list);
+    panel_w = lv_obj_get_width(summary);
+    title = v4_text(summary, "Current connection", 0, &lv_font_montserrat_24, 0xF2F5F8);
+    wifi_ssid_label = v4_text(summary, "--", 58, &lv_font_montserrat_28, 0x25C281);
+    lv_label_set_long_mode(wifi_ssid_label, LV_LABEL_LONG_SCROLL_CIRCULAR);
     pthread_mutex_lock(&wifi_lock);
     wifi_load_prefs_locked();
     enabled = wifi_enabled;
@@ -1724,44 +1741,41 @@ void ui_wifi_create(lv_obj_t *scr)
                         LV_EVENT_VALUE_CHANGED, NULL);
 
     wifi_state_label = ui_label(summary, "--", &lv_font_montserrat_20, 0x9AA4AF);
-    lv_obj_set_width(wifi_state_label, panel_w - 150);
+    lv_obj_set_width(wifi_state_label, panel_w - 42);
     lv_label_set_long_mode(wifi_state_label, LV_LABEL_LONG_DOT);
-    lv_obj_align(wifi_state_label, LV_ALIGN_TOP_LEFT, 0, 52);
+    lv_obj_align(wifi_state_label, LV_ALIGN_TOP_LEFT, 0, 114);
 
     wifi_ip_label = ui_label(summary, "--", &lv_font_montserrat_16, 0x9AA4AF);
-    lv_obj_align(wifi_ip_label, LV_ALIGN_TOP_LEFT, 0, 86);
+    lv_obj_align(wifi_ip_label, LV_ALIGN_TOP_LEFT, 0, 154);
 
     wifi_status_label = ui_label(summary, "Wi-Fi on", &lv_font_montserrat_16,
                                  0xF5A524);
     lv_obj_set_width(wifi_status_label, panel_w - 32);
     lv_label_set_long_mode(wifi_status_label, LV_LABEL_LONG_DOT);
-    lv_obj_align(wifi_status_label, LV_ALIGN_TOP_LEFT, 0, 132);
+    lv_obj_align(wifi_status_label, LV_ALIGN_TOP_LEFT, 0, 208);
 
     wifi_connect_spinner = lv_spinner_create(summary);
     lv_obj_set_size(wifi_connect_spinner, 34, 34);
     lv_obj_align(wifi_connect_spinner, LV_ALIGN_TOP_RIGHT, -104, 58);
     lv_obj_add_flag(wifi_connect_spinner, LV_OBJ_FLAG_HIDDEN);
 
-    list = ui_panel(body, panel_x, list_y, panel_w, list_h);
-    lv_obj_set_style_bg_color(list, lv_color_hex(0x101418), 0);
-    lv_obj_set_style_border_width(list, 0, 0);
-    lv_obj_set_style_pad_all(list, 0, 0);
-    lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(list, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
-
-    title = ui_label(list, "Available networks", &lv_font_montserrat_22,
-                     0xF2F5F8);
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 16, 0);
-
+    panel_w = lv_obj_get_width(list) - 42;
+    lv_obj_set_parent(wifi_status_label, list);
+    lv_obj_set_pos(wifi_status_label, 0, 56);
+    lv_obj_set_width(wifi_status_label, panel_w);
+    title = v4_text(list, "Available networks", 0, &lv_font_montserrat_22, 0xF2F5F8);
+    lv_obj_set_width(title, panel_w - 150);
+    wifi_rescan_btn = ui_command_button(list, panel_w - 140, 0, 140, "Rescan", 0x25C281);
+    lv_obj_set_height(wifi_rescan_btn, 44);
+    lv_obj_add_event_cb(wifi_rescan_btn, wifi_rescan_event_cb, LV_EVENT_CLICKED, NULL);
     for(int i = 0; i < NET_MAX_APS; i++) {
         int row_w;
         int text_w;
 
         wifi_ap_btn[i] = lv_obj_create(list);
-        lv_obj_set_pos(wifi_ap_btn[i], row_x, 44 + i * 72);
+        lv_obj_set_pos(wifi_ap_btn[i], row_x, 96 + i * 82);
         row_w = panel_w - row_x * 2;
-        lv_obj_set_size(wifi_ap_btn[i], row_w, 64);
+        lv_obj_set_size(wifi_ap_btn[i], row_w, 74);
         lv_obj_set_style_bg_color(wifi_ap_btn[i], lv_color_hex(0x151B22), 0);
         lv_obj_set_style_bg_opa(wifi_ap_btn[i], LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(wifi_ap_btn[i], lv_color_hex(0x202832),
@@ -1792,15 +1806,15 @@ void ui_wifi_create(lv_obj_t *scr)
         ui_make_click_forwarder(wifi_ap_rssi_label[i]);
 
         text_w = row_w - 220;
-        if(text_w < 248) {
-            text_w = 248;
+        if(text_w < 120) {
+            text_w = 120;
         }
 
         wifi_ap_title[i] = ui_label(wifi_ap_btn[i],
                                     i == 0 ? "Scanning every 5 seconds" : "",
                                     &lv_font_montserrat_18, 0xF2F5F8);
         lv_obj_set_width(wifi_ap_title[i], text_w);
-        lv_label_set_long_mode(wifi_ap_title[i], LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(wifi_ap_title[i], LV_LABEL_LONG_SCROLL_CIRCULAR);
         lv_obj_align(wifi_ap_title[i], LV_ALIGN_LEFT_MID, 58, -10);
         ui_make_click_forwarder(wifi_ap_title[i]);
 
