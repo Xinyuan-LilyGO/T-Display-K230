@@ -45,7 +45,12 @@ static unsigned thumbnail_revision;
 #define UI_COVER_TRACE(event) OM_COVER_TRACE(event)
 #endif
 static void clear_thumbnails(void){
-    for(int i=0;i<thumbnail_count;i++){lv_image_cache_drop(&thumbnails[i].dsc);free(thumbnails[i].pixels);}
+    for(int i=0;i<thumbnail_count;i++){
+#if K230_PAGE_SMOKE_TEST || defined(OM_COVER_TRACE)
+        UI_COVER_TRACE("object_destroy");
+#endif
+        lv_image_cache_drop(&thumbnails[i].dsc);free(thumbnails[i].pixels);
+    }
     memset(thumbnails,0,sizeof(thumbnails));thumbnail_count=0;thumbnail_pending=-1;
 }
 #if K230_PAGE_SMOKE_TEST
