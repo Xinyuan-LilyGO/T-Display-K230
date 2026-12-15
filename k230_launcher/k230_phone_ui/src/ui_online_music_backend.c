@@ -50,12 +50,17 @@ static uint8_t pixels[OM_COVER_BYTES];
 static int cover_valid;
 /* One complete 60-album library page plus four recently opened covers.
  * Bounded to 12.5 MiB of decoded RGB565 data; process-local, never on disk. */
+#ifndef COVER_CACHE_COUNT
 #define COVER_CACHE_COUNT 64
+#endif
 #ifndef OM_COVER_TRACE
 #if K230_PAGE_SMOKE_TEST
 #define OM_COVER_TRACE(event) om_cover_test_trace(event,-1)
 #else
 #define OM_COVER_TRACE(event) ((void)0)
+#endif
+#ifndef OM_COVER_APP_CACHE_ENABLED
+#define OM_COVER_APP_CACHE_ENABLED() 1
 #endif
 #endif
 static struct {
@@ -76,6 +81,7 @@ static void cover_account(const ms_config *c,unsigned char *digest) {
 }
 /* Caller holds lock; the UI gets a copy, never a pointer into an evictable slot. */
 static int cached_cover(const unsigned char *account,const char *id,void *out) {
+    if(!OM_COVER_APP_CACHE_ENABLED())return 0;
     for(int i=0;i<COVER_CACHE_COUNT;i++) {
         if(cover_cache[i].data&&!strcmp(cover_cache[i].id,id)&&
            !memcmp(cover_cache[i].account,account,SHA256_DIGEST_LENGTH)) {
@@ -175,7 +181,10 @@ static int decode_cover(const ms_config *c,const char *id,unsigned gen) {
     if(gen==generation){
         cover_valid=ok;
         if(ok){
-            memcpy(pixels,copy,OM_COVER_BYTES);int slot=0;
+            memcpy(pixels,copy,OM_COVER_BYTES);
+        }
+        if(ok&&OM_COVER_APP_CACHE_ENABLED()){
+            int slot=0;
             for(int i=0;i<COVER_CACHE_COUNT;i++) {
                 if(!cover_cache[i].data){slot=i;break;}
                 if(cover_cache[i].used<cover_cache[slot].used)slot=i;

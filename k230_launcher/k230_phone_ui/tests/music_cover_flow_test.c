@@ -11,7 +11,7 @@
 #include <lvgl/src/misc/lv_iter.h>
 #include <lvgl/src/draw/lv_image_decoder_private.h>
 static uint16_t framebuffer[1232*568];
-static unsigned hits,misses,transfers,decodes,evictions,flushes,ready_events,object_creates,draws;
+static unsigned hits,misses,transfers,decodes,evictions,flushes,ready_events,object_creates,object_destroys,draws;
 static unsigned lvgl_cache_entries(void) {
     if(!lv_image_cache_is_enabled()) return 0;
     lv_iter_t *iter=lv_image_cache_iter_create();
@@ -31,9 +31,12 @@ static void cover_event(const char *event) {
     if(!strcmp(event,"evict"))evictions++;
     if(!strcmp(event,"ready"))ready_events++;
     if(!strcmp(event,"object_create"))object_creates++;
+    if(!strcmp(event,"object_destroy"))object_destroys++;
     if(!strcmp(event,"lvgl_draw"))draws++;
 }
 #define OM_COVER_TRACE(event) cover_event(event)
+static int fixture_app_cache_enabled(void){const char *s=getenv("K230_COVER_SCHEME");return !s||(!strcmp(s,"app64")||!strcmp(s,"default"));}
+#define OM_COVER_APP_CACHE_ENABLED() fixture_app_cache_enabled()
 #define OM_RUNTIME_DIR "/tmp/k230-cover-flow-test"
 #define OM_CONFIG_PATH OM_RUNTIME_DIR "/unused-config"
 #ifndef COVER_BACKEND_SOURCE
@@ -75,8 +78,8 @@ static void step(void){lv_tick_inc(200);drain();tick(NULL);lv_refr_now(NULL);}
 static int ready(void){int n=0;for(int i=0;i<thumbnail_count;i++)n+=thumbnails[i].pixels!=NULL;return n;}
 static void sample(const char *phase){
     struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);
-    printf("{\"phase\":\"%s\",\"wall_us\":%llu,\"ui_ms\":%u,\"ready\":%d,\"ready_events\":%u,\"objects\":%u,\"draws\":%u,\"hit\":%u,\"miss\":%u,\"transfer\":%u,\"decode\":%u,\"evict\":%u,\"flush\":%u,\"lvgl_image_cache_enabled\":%d,\"lvgl_image_cache_entries\":%u}\n",
-        phase,(unsigned long long)t.tv_sec*1000000+t.tv_nsec/1000,lv_tick_get(),ready(),ready_events,object_creates,draws,hits,misses,transfers,decodes,evictions,flushes,lv_image_cache_is_enabled(),lvgl_cache_entries());fflush(stdout);
+    printf("{\"phase\":\"%s\",\"wall_us\":%llu,\"ui_ms\":%u,\"ready\":%d,\"ready_events\":%u,\"objects\":%u,\"object_destroys\":%u,\"draws\":%u,\"hit\":%u,\"miss\":%u,\"transfer\":%u,\"decode\":%u,\"evict\":%u,\"flush\":%u,\"lvgl_image_cache_enabled\":%d,\"lvgl_image_cache_entries\":%u}\n",
+        phase,(unsigned long long)t.tv_sec*1000000+t.tv_nsec/1000,lv_tick_get(),ready(),ready_events,object_creates,object_destroys,draws,hits,misses,transfers,decodes,evictions,flushes,lv_image_cache_is_enabled(),lvgl_cache_entries());fflush(stdout);
 }
 static void first_row(const char *phase){
     sample(phase);for(int i=0;i<20&&ready()<4;i++){step();sample(phase);}assert(ready()>=4);
@@ -89,10 +92,11 @@ static void first_row(const char *phase){
         assert(framebuffer[y*1232+x]==thumbnails[i].pixels[THUMB_SIZE*THUMB_SIZE/2]);
     }
 }
-int main(int argc,char **argv){assert(argc==3);mkdir(OM_RUNTIME_DIR,0700);curl_global_init(CURL_GLOBAL_DEFAULT);
+int main(int argc,char **argv){assert(argc==3);const char *scheme=getenv("K230_COVER_SCHEME");if(!scheme)scheme="app64";int page_reuse=!strcmp(scheme,"page-reuse");int lvgl_only=!strcmp(scheme,"lvgl-only");mkdir(OM_RUNTIME_DIR,0700);curl_global_init(CURL_GLOBAL_DEFAULT);
     pthread_once(&once,no_threads);initialized=1;snprintf(config.url,sizeof(config.url),"%s",argv[1]);strcpy(config.user,"fixture");strcpy(config.password,"fixture");view.configured=1;view.index=-1;
     lv_init();
-    if(getenv("K230_LVGL_IMAGE_CACHE_PROBE"))lv_image_cache_resize(OM_COVER_BYTES*4,true);
+    if(getenv("K230_LVGL_IMAGE_CACHE_PROBE")||lvgl_only)lv_image_cache_resize(OM_COVER_BYTES*4,true);
+    printf("{\"event\":\"scheme\",\"name\":\"%s\",\"app_cache_count\":%d,\"app_cache_enabled\":%d,\"page_reuse\":%d}\n",scheme,COVER_CACHE_COUNT,fixture_app_cache_enabled(),page_reuse);
     printf("{\"event\":\"lvgl_image_cache_state\",\"enabled\":%d,\"entries\":%u}\n",lv_image_cache_is_enabled(),lvgl_cache_entries());
     ui_theme_init();ui_fonts_init();lv_display_t *d=lv_display_create(1232,568);lv_display_set_color_format(d,LV_COLOR_FORMAT_RGB565);static unsigned char buf[1232*80*4];lv_display_set_buffers(d,buf,NULL,sizeof(buf),LV_DISPLAY_RENDER_MODE_PARTIAL);lv_display_set_flush_cb(d,flush);lv_obj_t *screen=lv_screen_active();
     ui_online_music_create(screen);first_row("cold");
@@ -101,11 +105,19 @@ int main(int argc,char **argv){assert(argc==3);mkdir(OM_RUNTIME_DIR,0700);curl_g
         for(int i=4;i<count;i+=4){lv_obj_update_layout(body);lv_obj_t *tile=lv_obj_get_parent(lv_obj_get_parent(thumbnails[i].image));lv_obj_scroll_to_y(body,lv_obj_get_y(tile),LV_ANIM_OFF);for(int n=0;n<20&&ready()<i+4&&ready()<count;n++)step();}
         sample("scrolled");assert(ready()==count);
     }
-    unsigned before=transfers;ui_online_music_cleanup();lv_obj_clean(screen);sample("warm_begin");ui_online_music_create(screen);lv_refr_now(NULL);first_row("warm");sample("warm_done");
+    unsigned before=transfers;
+    if(page_reuse){
+        sample("warm_begin");
+        lv_obj_scroll_to_y(body,0,LV_ANIM_OFF);lv_obj_invalidate(body);lv_refr_now(NULL);
+        first_row("warm");sample("warm_done");sample("warm_refresh_done");
+    } else {
+        ui_online_music_cleanup();lv_obj_clean(screen);sample("warm_begin");ui_online_music_create(screen);lv_refr_now(NULL);first_row("warm");sample("warm_done");
+    }
 #ifdef COVER_EXPECT_FIXED
-    assert(transfers==before+(count>64?4:0));assert(ready()>=4);
+    unsigned expected_warm_transfer = page_reuse ? 0 : (lvgl_only ? 4 : (count>64?4:0));
+    assert(transfers==before+expected_warm_transfer);assert(ready()>=4);
     for(int i=0;i<3;i++){step();assert(ready()>=4);}
-    assert(transfers==before+(count>64?4:0));sample("warm_refresh_done");
+    assert(transfers==before+expected_warm_transfer);sample("warm_refresh_done");
 #else
     (void)before;
 #endif
@@ -113,7 +125,8 @@ int main(int argc,char **argv){assert(argc==3);mkdir(OM_RUNTIME_DIR,0700);curl_g
     ms_config same=config;same.user[sizeof(same.user)-1]='x';
     unsigned previous=transfers;assert(decode_cover(&same,"cover-0",generation));
 #ifdef COVER_EXPECT_FIXED
-    assert(previous==transfers);
+    unsigned expected_same_transfer = lvgl_only || page_reuse ? 1 : 0;
+    assert(transfers==previous+expected_same_transfer);
 #else
     (void)previous;
 #endif
@@ -124,7 +137,7 @@ int main(int argc,char **argv){assert(argc==3);mkdir(OM_RUNTIME_DIR,0700);curl_g
     strcpy(config.user,"other");assert(!om_copy_cached_cover("cover-0",cover_pixels));
     config=saved;strcpy(config.url,"http://127.0.0.1:9");assert(!om_copy_cached_cover("cover-0",cover_pixels));
     config=saved;strcpy(config.password,"other");assert(!om_copy_cached_cover("cover-0",cover_pixels));config=saved;
-    assert(om_copy_cached_cover("cover-0",cover_pixels));
+    if(fixture_app_cache_enabled())assert(om_copy_cached_cover("cover-0",cover_pixels));
 #endif
     /* Isolation, failure and cancellation must never publish the old image. */
     ms_config other=config;strcpy(other.password,"different");assert(!decode_cover(&other,"cover-0",generation));
