@@ -13,7 +13,8 @@ typedef struct {
     om_play_state state;
     om_repeat_mode mode;
     ms_error error;
-    om_action action;
+    om_action action, result_action;
+    int result_offset;
     ms_result result;
     ms_item current;
 } om_view;
@@ -33,6 +34,9 @@ void om_seek(int seconds);
 void om_stop(void); /* synchronous signal only, no join or I/O */
 int om_active(void);
 int om_copy_cover(void *pixels, unsigned revision);
+/* Nonblocking cache lookup for the current account; copies decoded pixels only.
+ * No HTTP, decoder, file I/O or request-generation changes on the UI thread. */
+int om_copy_cached_cover(const char *id, void *pixels);
 /* Early executable entry point: private inherited stdin, never command-line auth. */
 int om_stream_worker(void);
 #endif

@@ -30,6 +30,7 @@ void om_next(int i){mock.index+=i;}
 void om_seek(int i){seek_value=i;}
 void om_stop(void){}
 int om_active(void){return mock.queue_count>0;}
+int om_copy_cached_cover(const char *id,void *p){(void)id;(void)p;return 0;}
 int om_copy_cover(void *p,unsigned r){(void)r;if(mock_cover_available)memset(p,127,OM_COVER_BYTES);return mock_cover_available;}
 void ms_erase(void *p,size_t n){memset(p,0,n);}
 const char *ms_error_text(ms_error e){return e==MS_AUTH?"Login failed":"Connected";}

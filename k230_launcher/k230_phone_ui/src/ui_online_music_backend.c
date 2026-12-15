@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "ui_online_music_backend.h"
 #include <curl/curl.h>
+#include <openssl/sha.h>
 #include <pthread.h>
 #include <signal.h>
 #include <sys/stat.h>
@@ -47,6 +48,43 @@ static unsigned retired_count;
 static int queued, play_pending, seek_pending, initialized, stop_requested;
 static uint8_t pixels[OM_COVER_BYTES];
 static int cover_valid;
+/* One complete 60-album library page plus four recently opened covers.
+ * Bounded to 12.5 MiB of decoded RGB565 data; process-local, never on disk. */
+#define COVER_CACHE_COUNT 64
+#ifndef OM_COVER_TRACE
+#define OM_COVER_TRACE(event) ((void)0)
+#endif
+static struct {
+    unsigned char account[SHA256_DIGEST_LENGTH];
+    char id[MS_ID];
+    uint8_t *data;
+    unsigned long long used;
+} cover_cache[COVER_CACHE_COUNT];
+static unsigned long long cover_cache_clock;
+static void cover_account(const ms_config *c,unsigned char *digest) {
+    /* Ignore unused bytes after NULs, which may differ after editing a field. */
+    ms_config canonical={0};
+    snprintf(canonical.url,sizeof(canonical.url),"%s",c->url);
+    snprintf(canonical.user,sizeof(canonical.user),"%s",c->user);
+    snprintf(canonical.password,sizeof(canonical.password),"%s",c->password);
+    SHA256((const unsigned char *)&canonical,sizeof(canonical),digest);
+    ms_erase(&canonical,sizeof(canonical));
+}
+/* Caller holds lock; the UI gets a copy, never a pointer into an evictable slot. */
+static int cached_cover(const unsigned char *account,const char *id,void *out) {
+    for(int i=0;i<COVER_CACHE_COUNT;i++) {
+        if(cover_cache[i].data&&!strcmp(cover_cache[i].id,id)&&
+           !memcmp(cover_cache[i].account,account,SHA256_DIGEST_LENGTH)) {
+            memcpy(out,cover_cache[i].data,OM_COVER_BYTES);
+            cover_cache[i].used=++cover_cache_clock;OM_COVER_TRACE("hit");return 1;
+        }
+    }
+    return 0;
+}
+static void clear_cover_cache(void) {
+    for(int i=0;i<COVER_CACHE_COUNT;i++)free(cover_cache[i].data);
+    memset(cover_cache,0,sizeof(cover_cache));cover_cache_clock=0;cover_valid=0;
+}
 static unsigned long long now_ms(void) {struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (unsigned long long)t.tv_sec*1000+t.tv_nsec/1000000;}
 static int write_all(int fd,const void *p,size_t n) {const char *s=p;while(n){ssize_t k=write(fd,s,n);if(k<0&&errno==EINTR)continue;if(k<=0)return 0;s+=k;n-=k;}return 1;}
 static int read_all(int fd,void *p,size_t n) {char *s=p;while(n){ssize_t k=read(fd,s,n);if(k<0&&errno==EINTR)continue;if(k<=0)return 0;s+=k;n-=k;}return 1;}
@@ -96,6 +134,14 @@ failed:
     ms_erase(&job,sizeof(job));pthread_mutex_lock(&lock);view.state=OM_FAILED;view.error=MS_NETWORK;view.revision++;pthread_mutex_unlock(&lock);
 }
 static int decode_cover(const ms_config *c,const char *id,unsigned gen) {
+    unsigned char account[SHA256_DIGEST_LENGTH];cover_account(c,account);
+    pthread_mutex_lock(&lock);
+    if(gen!=generation){pthread_mutex_unlock(&lock);return 0;}
+    if(cached_cover(account,id,pixels)) {
+        cover_valid=1;view.cover_revision++;view.revision++;
+        pthread_mutex_unlock(&lock);return 1;
+    }
+    pthread_mutex_unlock(&lock);OM_COVER_TRACE("miss");
     char encoded[MS_ID*3],params[MS_ID*3+32];if(!ms_encode(id,encoded,sizeof(encoded)))return 0;
     snprintf(params,sizeof(params),"id=%s&size=%d",encoded,OM_COVER_SIZE);
     /* Fixed local paths and no network arguments reach ffmpeg or its logs. */
@@ -103,15 +149,32 @@ static int decode_cover(const ms_config *c,const char *id,unsigned gen) {
     FILE *f=fdopen(fd,"wb");if(!f){close(fd);unlink(path);return 0;}
     /* Cover files are limited by the same bounded transfer collector below. */
     extern size_t om_cover_write(char *,size_t,size_t,void *);
-    ms_error e=ms_transfer(c,"getCoverArt",params,om_cover_write,f,cancelled,&gen,15);long bytes=ftell(f);fclose(f);
+    OM_COVER_TRACE("transfer");ms_error e=ms_transfer(c,"getCoverArt",params,om_cover_write,f,cancelled,&gen,15);OM_COVER_TRACE("transfer_done");long bytes=ftell(f);fclose(f);
     if(e!=MS_OK||bytes<=0||bytes>4*1024*1024){unlink(path);return 0;}
     char output[]=OM_RUNTIME_DIR "/cover-raw.XXXXXX";int out=mkstemp(output);if(out<0){unlink(path);return 0;}close(out);
-    pid_t child=fork();if(child==0){int null=open("/dev/null",O_WRONLY);dup2(null,2);close(null);execl("/usr/bin/ffmpeg","ffmpeg","-y","-nostdin","-hide_banner","-loglevel","error","-i",path,"-vf","scale=320:320","-frames:v","1","-f","rawvideo","-pix_fmt","rgb565le",output,(char *)NULL);_exit(127);}
+    OM_COVER_TRACE("decode");pid_t child=fork();if(child==0){int null=open("/dev/null",O_WRONLY);dup2(null,2);close(null);execl("/usr/bin/ffmpeg","ffmpeg","-y","-nostdin","-hide_banner","-loglevel","error","-i",path,"-vf","scale=320:320","-frames:v","1","-f","rawvideo","-pix_fmt","rgb565le",output,(char *)NULL);_exit(127);}
     int status=0;if(child>0)while(waitpid(child,&status,0)<0&&errno==EINTR){}
     uint8_t *copy=malloc(OM_COVER_BYTES);int ok=child>0&&WIFEXITED(status)&&WEXITSTATUS(status)==0&&copy;
     if(ok){int in=open(output,O_RDONLY);ok=in>=0&&read_all(in,copy,OM_COVER_BYTES);if(in>=0)close(in);}
-    unlink(path);unlink(output);
-    pthread_mutex_lock(&lock);if(gen==generation){cover_valid=ok;if(ok)memcpy(pixels,copy,OM_COVER_BYTES);view.cover_revision++;view.revision++;}pthread_mutex_unlock(&lock);free(copy);return ok;
+    OM_COVER_TRACE("decode_done");unlink(path);unlink(output);
+    pthread_mutex_lock(&lock);
+    if(gen==generation){
+        cover_valid=ok;
+        if(ok){
+            memcpy(pixels,copy,OM_COVER_BYTES);int slot=0;
+            for(int i=0;i<COVER_CACHE_COUNT;i++) {
+                if(!cover_cache[i].data){slot=i;break;}
+                if(cover_cache[i].used<cover_cache[slot].used)slot=i;
+            }
+            if(cover_cache[slot].data)OM_COVER_TRACE("evict");
+            free(cover_cache[slot].data);cover_cache[slot].data=copy;copy=NULL;
+            memcpy(cover_cache[slot].account,account,sizeof(account));
+            snprintf(cover_cache[slot].id,MS_ID,"%s",id);
+            cover_cache[slot].used=++cover_cache_clock;
+        }
+        view.cover_revision++;view.revision++;
+    }
+    pthread_mutex_unlock(&lock);free(copy);return ok;
 }
 size_t om_cover_write(char *p,size_t s,size_t n,void *data) {FILE *f=data;if(s&&n>4*1024*1024/s)return 0;size_t k=s*n;long pos=ftell(f);if(pos<0||(size_t)pos+k>4*1024*1024)return 0;return fwrite(p,1,k,f);}
 static void perform(request *r) {
@@ -138,10 +201,10 @@ static void perform(request *r) {
     if(e==MS_OK)e=ms_request(&r->config,method,params,result,cancelled,&r->generation);
     if(e==MS_OK&&r->action==OM_SAVE) {
         if(!save_private(OM_CONFIG_PATH,&r->config,sizeof(r->config)))e=MS_STORAGE;
-        else {pthread_mutex_lock(&lock);kill_player();play_generation++;play_pending=0;config=r->config;memset(&playing,0,sizeof(playing));memcpy(playing.magic,"OMv2",5);view.configured=1;view.state=OM_IDLE;view.queue_count=0;memset(&view.current,0,sizeof(view.current));pthread_mutex_unlock(&lock);unlink(OM_SESSION);}
+        else {pthread_mutex_lock(&lock);kill_player();play_generation++;play_pending=0;clear_cover_cache();config=r->config;memset(&playing,0,sizeof(playing));memcpy(playing.magic,"OMv2",5);view.configured=1;view.state=OM_IDLE;view.queue_count=0;memset(&view.current,0,sizeof(view.current));pthread_mutex_unlock(&lock);unlink(OM_SESSION);}
     }
     pthread_mutex_lock(&lock);
-    if(r->generation==generation){view.busy=0;view.error=e;view.action=r->action;view.offset=r->offset;view.content_revision++;if(e==MS_OK&&r->action<=OM_ARTIST)view.result=*result;else if(e!=MS_OK)memset(&view.result,0,sizeof(view.result));view.revision++;}
+    if(r->generation==generation){view.busy=0;view.error=e;view.action=r->action;view.offset=r->offset;view.content_revision++;if(e==MS_OK&&r->action<=OM_ARTIST){view.result=*result;view.result_action=r->action;view.result_offset=r->offset;}else if(e!=MS_OK)memset(&view.result,0,sizeof(view.result));view.revision++;}
     pthread_mutex_unlock(&lock);free(result);
 }
 static void monitor(void) {
@@ -240,6 +303,12 @@ void om_get_queue(ms_result *r){om_init();pthread_mutex_lock(&lock);*r=playing.q
 void om_select(int index){om_init();pthread_mutex_lock(&lock);if(index>=0&&index<playing.queue.count){play_generation++;playing.index=index;play_pending=1;seek_pending=0;view.retry_count=0;stop_requested=0;}pthread_mutex_unlock(&lock);}
 void om_next(int delta){om_init();pthread_mutex_lock(&lock);int i=playing.index+delta;if(i>=0&&i<playing.queue.count){play_generation++;playing.index=i;play_pending=1;seek_pending=0;view.retry_count=0;stop_requested=0;}pthread_mutex_unlock(&lock);}
 void om_seek(int s){om_init();pthread_mutex_lock(&lock);if(s>=0&&s<view.duration){play_generation++;seek_pending=s;play_pending=1;view.retry_count=0;stop_requested=0;}pthread_mutex_unlock(&lock);}
+int om_copy_cached_cover(const char *id,void *p) {
+    unsigned char account[SHA256_DIGEST_LENGTH];
+    pthread_mutex_lock(&lock);cover_account(&config,account);
+    int ok=id&&id[0]&&cached_cover(account,id,p);
+    pthread_mutex_unlock(&lock);return ok;
+}
 int om_copy_cover(void *p,unsigned revision){pthread_mutex_lock(&lock);int ok=cover_valid&&revision==view.cover_revision;if(ok)memcpy(p,pixels,OM_COVER_BYTES);pthread_mutex_unlock(&lock);return ok;}
 
 /* This process owns the real network/decoder/output pipeline across UI exec.
