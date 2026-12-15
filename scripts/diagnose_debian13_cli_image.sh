@@ -61,6 +61,8 @@ for file in "${SDK_DIST}" "${SYNC_DIST}"; do
     check_marker "${file}" 'for tool in i2cdetect i2cdump i2cget i2cset i2ctransfer'
     check_marker "${file}" 't-display-k230-keymap.service'
     check_marker "${file}" 'Verified minimal CLI rootfs payload'
+    check_marker "${file}" 'DT_NEEDED entry for it'
+    check_marker "${file}" 'physical Shift to AltGr mapping is missing'
 done
 
 printf '%s\n' '=== Buildroot configuration and target ==='
@@ -131,11 +133,13 @@ if [ -f "${IMAGE}" ]; then
         else
             fail "missing service enable link: ${WANTS_REL}"
         fi
-        if grep -qF 'shift keycode  16 = apostrophe' \
+        if grep -qF 'keycode        42 = AltGr' \
+            "${mount_dir}/${MAP_REL}" 2>/dev/null && \
+            grep -qF 'altgr keycode  16 = apostrophe' \
             "${mount_dir}/${MAP_REL}" 2>/dev/null; then
-            pass "final image contains Shift+Q apostrophe mapping"
+            pass "final image contains physical Shift AltGr yellow-symbol mapping"
         else
-            fail "final image does not contain Shift+Q apostrophe mapping"
+            fail "final image does not contain physical Shift AltGr yellow-symbol mapping"
         fi
     fi
 fi

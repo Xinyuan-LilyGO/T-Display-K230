@@ -31,6 +31,7 @@ for patch in "${CLI_DIR}"/patches/*.patch; do
         0003-*) marker='t-display-k230-keymap.service' ;;
         0004-*) marker='Verified minimal CLI rootfs payload' ;;
         0005-*) marker='DT_NEEDED entry for it' ;;
+        0006-*) marker='physical Shift to AltGr mapping is missing' ;;
     esac
 
     if [ -n "${marker}" ] && grep -qF "${marker}" \
