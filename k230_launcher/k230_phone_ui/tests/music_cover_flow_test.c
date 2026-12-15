@@ -8,7 +8,8 @@
 #include <time.h>
 #include <stdint.h>
 static uint16_t framebuffer[1232*568];
-static unsigned hits,misses,transfers,decodes,evictions,flushes;
+static unsigned hits,misses,transfers,decodes,evictions,flushes,ready_events,object_creates,draws;
+static unsigned lvgl_cache_hits;
 static void cover_event(const char *event) {
     struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);
     printf("{\"event\":\"%s\",\"wall_us\":%llu}\n",event,(unsigned long long)t.tv_sec*1000000+t.tv_nsec/1000);
@@ -17,6 +18,9 @@ static void cover_event(const char *event) {
     if(!strcmp(event,"transfer"))transfers++;
     if(!strcmp(event,"decode"))decodes++;
     if(!strcmp(event,"evict"))evictions++;
+    if(!strcmp(event,"ready"))ready_events++;
+    if(!strcmp(event,"object_create"))object_creates++;
+    if(!strcmp(event,"lvgl_draw"))draws++;
 }
 #define OM_COVER_TRACE(event) cover_event(event)
 #define OM_RUNTIME_DIR "/tmp/k230-cover-flow-test"
@@ -45,19 +49,23 @@ void ui_input_dialog_open(const ui_input_dialog_config_t *c){(void)c;}
 void ui_input_dialog_close_active(void){}
 static void no_threads(void){}
 static void flush(lv_display_t *d,const lv_area_t *a,unsigned char *p){
+    struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);
     const uint16_t *src=(const uint16_t *)p;
     for(int y=a->y1;y<=a->y2;y++){
         memcpy(framebuffer+y*1232+a->x1,src,(a->x2-a->x1+1)*2);src+=a->x2-a->x1+1;
     }
-    flushes++;lv_display_flush_ready(d);
+    flushes++;
+    printf("{\"event\":\"flush\",\"wall_us\":%llu,\"x1\":%d,\"y1\":%d,\"x2\":%d,\"y2\":%d}\n",
+        (unsigned long long)t.tv_sec*1000000+t.tv_nsec/1000,a->x1,a->y1,a->x2,a->y2);
+    fflush(stdout);lv_display_flush_ready(d);
 }
 static void drain(void){if(queued){request r=pending;queued=0;ms_erase(&pending,sizeof(pending));perform(&r);ms_erase(&r,sizeof(r));}}
 static void step(void){lv_tick_inc(200);drain();tick(NULL);lv_refr_now(NULL);}
 static int ready(void){int n=0;for(int i=0;i<thumbnail_count;i++)n+=thumbnails[i].pixels!=NULL;return n;}
 static void sample(const char *phase){
     struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);
-    printf("{\"phase\":\"%s\",\"wall_us\":%llu,\"ui_ms\":%u,\"ready\":%d,\"hit\":%u,\"miss\":%u,\"transfer\":%u,\"decode\":%u,\"evict\":%u,\"flush\":%u}\n",
-        phase,(unsigned long long)t.tv_sec*1000000+t.tv_nsec/1000,lv_tick_get(),ready(),hits,misses,transfers,decodes,evictions,flushes);fflush(stdout);
+    printf("{\"phase\":\"%s\",\"wall_us\":%llu,\"ui_ms\":%u,\"ready\":%d,\"ready_events\":%u,\"objects\":%u,\"draws\":%u,\"hit\":%u,\"miss\":%u,\"transfer\":%u,\"decode\":%u,\"evict\":%u,\"flush\":%u,\"lvgl_image_cache_enabled\":%d,\"lvgl_image_cache_hits\":%u}\n",
+        phase,(unsigned long long)t.tv_sec*1000000+t.tv_nsec/1000,lv_tick_get(),ready(),ready_events,object_creates,draws,hits,misses,transfers,decodes,evictions,flushes,lv_image_cache_is_enabled(),lvgl_cache_hits);fflush(stdout);
 }
 static void first_row(const char *phase){
     sample(phase);for(int i=0;i<20&&ready()<4;i++){step();sample(phase);}assert(ready()>=4);
@@ -72,7 +80,10 @@ static void first_row(const char *phase){
 }
 int main(int argc,char **argv){assert(argc==3);mkdir(OM_RUNTIME_DIR,0700);curl_global_init(CURL_GLOBAL_DEFAULT);
     pthread_once(&once,no_threads);initialized=1;snprintf(config.url,sizeof(config.url),"%s",argv[1]);strcpy(config.user,"fixture");strcpy(config.password,"fixture");view.configured=1;view.index=-1;
-    lv_init();ui_theme_init();ui_fonts_init();lv_display_t *d=lv_display_create(1232,568);lv_display_set_color_format(d,LV_COLOR_FORMAT_RGB565);static unsigned char buf[1232*80*4];lv_display_set_buffers(d,buf,NULL,sizeof(buf),LV_DISPLAY_RENDER_MODE_PARTIAL);lv_display_set_flush_cb(d,flush);lv_obj_t *screen=lv_screen_active();
+    lv_init();
+    if(getenv("K230_LVGL_IMAGE_CACHE_PROBE"))lv_image_cache_resize(OM_COVER_BYTES*4,true);
+    printf("{\"event\":\"lvgl_image_cache_state\",\"enabled\":%d,\"hits\":%u}\n",lv_image_cache_is_enabled(),lvgl_cache_hits);
+    ui_theme_init();ui_fonts_init();lv_display_t *d=lv_display_create(1232,568);lv_display_set_color_format(d,LV_COLOR_FORMAT_RGB565);static unsigned char buf[1232*80*4];lv_display_set_buffers(d,buf,NULL,sizeof(buf),LV_DISPLAY_RENDER_MODE_PARTIAL);lv_display_set_flush_cb(d,flush);lv_obj_t *screen=lv_screen_active();
     ui_online_music_create(screen);first_row("cold");
     int count=atoi(argv[2]);
     if(count>4){

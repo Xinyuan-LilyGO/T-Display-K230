@@ -39,6 +39,11 @@ typedef struct {lv_obj_t *image,*placeholder;lv_image_dsc_t dsc;uint16_t *pixels
 static album_thumb thumbnails[MS_MAX_ITEMS];
 static int thumbnail_count,thumbnail_pending=-1;
 static unsigned thumbnail_revision;
+#if K230_PAGE_SMOKE_TEST
+#define UI_COVER_TRACE(event) om_cover_test_trace(event,-1)
+#elif defined(OM_COVER_TRACE)
+#define UI_COVER_TRACE(event) OM_COVER_TRACE(event)
+#endif
 static void clear_thumbnails(void){
     for(int i=0;i<thumbnail_count;i++){lv_image_cache_drop(&thumbnails[i].dsc);free(thumbnails[i].pixels);}
     memset(thumbnails,0,sizeof(thumbnails));thumbnail_count=0;thumbnail_pending=-1;
@@ -50,6 +55,11 @@ static void thumbnail_drawn(lv_event_t *e){
         thumbnails[i].drawn=1;om_cover_test_trace("lvgl_draw",i);
     }
 }
+#elif defined(OM_COVER_TRACE)
+static void thumbnail_drawn(lv_event_t *e){
+    album_thumb *t=(album_thumb *)lv_event_get_user_data(e);
+    if(t&&!t->drawn){t->drawn=1;UI_COVER_TRACE("lvgl_draw");}
+}
 #endif
 static int thumbnail_bind(album_thumb *t){
     t->pixels=malloc(THUMB_SIZE*THUMB_SIZE*2);
@@ -60,6 +70,9 @@ static int thumbnail_bind(album_thumb *t){
     t->dsc.header.w=THUMB_SIZE;t->dsc.header.h=THUMB_SIZE;t->dsc.header.stride=THUMB_SIZE*2;
     t->dsc.data_size=THUMB_SIZE*THUMB_SIZE*2;t->dsc.data=(const uint8_t *)t->pixels;
     lv_image_set_src(t->image,&t->dsc);lv_obj_remove_flag(t->image,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(t->placeholder,LV_OBJ_FLAG_HIDDEN);
+#if K230_PAGE_SMOKE_TEST || defined(OM_COVER_TRACE)
+    UI_COVER_TRACE("ready");
+#endif
 #if K230_PAGE_SMOKE_TEST
     om_cover_test_trace("thumbnail_bind",(int)(t-thumbnails));
 #endif
@@ -308,9 +321,15 @@ static void render(void){if(!root)return;lv_obj_clean(root);clear_thumbnails();b
                 int size=card-28;if(size>tile_h-124)size=tile_h-124;
                 lv_obj_t *frame=panel(tile,(card-size)/2,10,size,size);lv_obj_clear_flag(frame,LV_OBJ_FLAG_CLICKABLE);
                 album_thumb *t=&thumbnails[i];t->placeholder=text(frame,LV_SYMBOL_AUDIO,0,(size-30)/2,size,30,ACCENT);lv_obj_set_style_text_align(t->placeholder,LV_TEXT_ALIGN_CENTER,0);
-                t->image=lv_image_create(frame);lv_obj_center(t->image);lv_obj_add_flag(t->image,LV_OBJ_FLAG_HIDDEN);lv_obj_clear_flag(t->image,LV_OBJ_FLAG_CLICKABLE);lv_image_set_scale(t->image,size*256/THUMB_SIZE);
+                t->image=lv_image_create(frame);
+#if K230_PAGE_SMOKE_TEST || defined(OM_COVER_TRACE)
+                UI_COVER_TRACE("object_create");
+#endif
+                lv_obj_center(t->image);lv_obj_add_flag(t->image,LV_OBJ_FLAG_HIDDEN);lv_obj_clear_flag(t->image,LV_OBJ_FLAG_CLICKABLE);lv_image_set_scale(t->image,size*256/THUMB_SIZE);
 #if K230_PAGE_SMOKE_TEST
                 lv_obj_add_event_cb(t->image,thumbnail_drawn,LV_EVENT_DRAW_POST,(void *)(intptr_t)i);
+#elif defined(OM_COVER_TRACE)
+                lv_obj_add_event_cb(t->image,thumbnail_drawn,LV_EVENT_DRAW_POST,t);
 #endif
                 thumbnail_count=i+1;
                 lv_obj_t *title=text(tile,r->items[i].title,14,tile_h-104,card-28,24,INK);
