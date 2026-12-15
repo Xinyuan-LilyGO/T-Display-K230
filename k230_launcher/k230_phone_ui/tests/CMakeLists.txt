@@ -81,3 +81,26 @@ target_compile_options(network_route_test PRIVATE -ffunction-sections -fdata-sec
 target_link_options(network_route_test PRIVATE -Wl,--gc-sections)
 target_link_libraries(network_route_test PRIVATE lvgl::lvgl pthread m)
 add_test(NAME active_network_route COMMAND network_route_test)
+
+option(MUSIC_COVER_FLOW_TEST "Exercise real cover HTTP/decode with LVGL" OFF)
+if(MUSIC_COVER_FLOW_TEST)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_subdirectory(music music-protocol)
+    add_executable(music_cover_flow_test music_cover_flow_test.c ${SRC}/ui_music_assets.c
+        ${SRC}/ui_common.c ${SRC}/ui_i18n.c ${SRC}/ui_theme.c ${SRC}/ui_theme_config.c)
+    target_include_directories(music_cover_flow_test PRIVATE ${SRC} ${LVGL_PARENT} ${CURL_INCLUDE_DIR})
+    if(COVER_BASELINE_DIR)
+        target_compile_definitions(music_cover_flow_test PRIVATE
+            COVER_BACKEND_SOURCE="${COVER_BASELINE_DIR}/instrumented_backend.c"
+            COVER_UI_SOURCE="${COVER_BASELINE_DIR}/ui_online_music.c")
+    else()
+        target_compile_definitions(music_cover_flow_test PRIVATE COVER_EXPECT_FIXED=1)
+    endif()
+    target_compile_options(music_cover_flow_test PRIVATE -ffunction-sections -fdata-sections -Wall -Wextra)
+    target_link_options(music_cover_flow_test PRIVATE -Wl,--gc-sections)
+    target_link_libraries(music_cover_flow_test PRIVATE lvgl::lvgl music_subsonic pthread m)
+    add_test(NAME music_cover_flow COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/music/cover_fixture.py $<TARGET_FILE:music_cover_flow_test> 4)
+    add_test(NAME music_cover_full_page COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/music/cover_fixture.py $<TARGET_FILE:music_cover_flow_test> 60)
+    add_test(NAME music_cover_eviction COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/music/cover_fixture.py $<TARGET_FILE:music_cover_flow_test> 68)
+    set_tests_properties(music_cover_flow music_cover_full_page music_cover_eviction PROPERTIES RUN_SERIAL TRUE)
+endif()

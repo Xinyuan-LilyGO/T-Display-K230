@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#include <lvgl/src/misc/cache/instance/lv_image_cache.h>
 #if K230_PAGE_SMOKE_TEST
 #include <sys/stat.h>
 #include <unistd.h>
@@ -39,33 +40,38 @@ static album_thumb thumbnails[MS_MAX_ITEMS];
 static int thumbnail_count,thumbnail_pending=-1;
 static unsigned thumbnail_revision;
 static void clear_thumbnails(void){
-    for(int i=0;i<thumbnail_count;i++)free(thumbnails[i].pixels);
+    for(int i=0;i<thumbnail_count;i++){lv_image_cache_drop(&thumbnails[i].dsc);free(thumbnails[i].pixels);}
     memset(thumbnails,0,sizeof(thumbnails));thumbnail_count=0;thumbnail_pending=-1;
 }
-static void thumbnail_tick(void){
+static int thumbnail_bind(album_thumb *t){
+    t->pixels=malloc(THUMB_SIZE*THUMB_SIZE*2);
+    if(!t->pixels)return 0;
+    for(int y=0;y<THUMB_SIZE;y++)for(int x=0;x<THUMB_SIZE;x++)
+        memcpy(&t->pixels[y*THUMB_SIZE+x],cover_pixels+((y*OM_COVER_SIZE/THUMB_SIZE)*OM_COVER_SIZE+x*OM_COVER_SIZE/THUMB_SIZE)*2,2);
+    t->dsc.header.magic=LV_IMAGE_HEADER_MAGIC;t->dsc.header.cf=LV_COLOR_FORMAT_RGB565;
+    t->dsc.header.w=THUMB_SIZE;t->dsc.header.h=THUMB_SIZE;t->dsc.header.stride=THUMB_SIZE*2;
+    t->dsc.data_size=THUMB_SIZE*THUMB_SIZE*2;t->dsc.data=(const uint8_t *)t->pixels;
+    lv_image_set_src(t->image,&t->dsc);lv_obj_remove_flag(t->image,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(t->placeholder,LV_OBJ_FLAG_HIDDEN);
+    return 1;
+}
+static void thumbnail_tick(int allow_requests){
     if(page!=LIBRARY&&page!=ARTIST)return;
     if(thumbnail_pending>=0&&!state.cover_busy&&state.cover_revision!=thumbnail_revision){
         album_thumb *t=&thumbnails[thumbnail_pending];
-        if(om_copy_cover(cover_pixels,state.cover_revision)){
-            t->pixels=malloc(THUMB_SIZE*THUMB_SIZE*2);
-            if(t->pixels){
-                for(int y=0;y<THUMB_SIZE;y++)for(int x=0;x<THUMB_SIZE;x++)
-                    memcpy(&t->pixels[y*THUMB_SIZE+x],cover_pixels+((y*OM_COVER_SIZE/THUMB_SIZE)*OM_COVER_SIZE+x*OM_COVER_SIZE/THUMB_SIZE)*2,2);
-                t->dsc.header.magic=LV_IMAGE_HEADER_MAGIC;t->dsc.header.cf=LV_COLOR_FORMAT_RGB565;
-                t->dsc.header.w=THUMB_SIZE;t->dsc.header.h=THUMB_SIZE;t->dsc.header.stride=THUMB_SIZE*2;
-                t->dsc.data_size=THUMB_SIZE*THUMB_SIZE*2;t->dsc.data=(const uint8_t *)t->pixels;
-                lv_image_set_src(t->image,&t->dsc);lv_obj_remove_flag(t->image,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(t->placeholder,LV_OBJ_FLAG_HIDDEN);
-            }
-        }
+        if(om_copy_cover(cover_pixels,state.cover_revision))thumbnail_bind(t);
         thumbnail_pending=-1;
     }
-    if(state.busy||state.cover_busy||thumbnail_pending>=0)return;
     lv_obj_update_layout(body);
     for(int i=0;i<thumbnail_count;i++){
         album_thumb *t=&thumbnails[i];const ms_item *it=&state.result.items[i];
         if(t->attempted||!it->cover[0]||!lv_obj_is_visible(lv_obj_get_parent(t->image)))continue;
+        /* Restore all visible hits in this frame, including during a library
+         * metadata refresh. A hit never enters the serialized 200 ms loop. */
+        if(om_copy_cached_cover(it->cover,cover_pixels)){
+            t->attempted=1;thumbnail_bind(t);continue;
+        }
+        if(!allow_requests||state.busy||state.cover_busy||thumbnail_pending>=0)continue;
         if(om_submit(OM_COVER,it->cover,0,NULL)){t->attempted=1;thumbnail_pending=i;thumbnail_revision=state.cover_revision;}
-        break;
     }
 }
 
@@ -268,7 +274,9 @@ static void render(void){if(!root)return;lv_obj_clean(root);clear_thumbnails();b
         char vv[24];snprintf(vv,sizeof(vv),"%d%%",ui_audio_get_volume_value()*100/ui_audio_get_volume_max());volume_label=text(body,vv,x+cw-72,vy,72,18,MUTED);
         state_label=text(body,play_state(),x,landscape?480:bottom-22,cw,18,ACCENT);
         if(special&&!landscape)character(body,0,bottom+6,content_w,96);
-    }else if(state.busy){text(body,"Loading...",0,40,content_w,24,ACCENT);
+    }else if(state.busy&&!(page==LIBRARY&&state.action==OM_LIBRARY&&
+        state.result_action==OM_LIBRARY&&state.result_offset==offset&&state.result.count)){
+        text(body,"Loading...",0,40,content_w,24,ACCENT);
     }else if(state.error!=MS_OK){text(body,ms_error_text(state.error),0,30,content_w,24,0xEF4D5A);button(body,"重试",0,114,180,retry,0,1);
     }else {
         int y=0;
@@ -304,7 +312,7 @@ static void render(void){if(!root)return;lv_obj_clean(root);clear_thumbnails();b
         if(page==LIBRARY||page==SEARCH||page==ALBUM) character(body,content_w-230,y+12,220,110);
     }
     if(mini_h){lv_obj_t *m=panel(root,24,h-88,w-48,76);lv_obj_add_flag(m,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(m,now,LV_EVENT_CLICKED,NULL);mini_title=text(m,"",16,14,w-200,24,INK);text(m,"打开播放器",16,46,w-200,18,MUTED);mini_play=button(m,LV_SYMBOL_PLAY,w-144,9,80,play,0,1);}
-    playback_overlay(w,h);update();app_request_fast_refresh();
+    playback_overlay(w,h);update();thumbnail_tick(0);app_request_fast_refresh();
 }
 static void tick(lv_timer_t *t){(void)t;if(!root)return;ms_item previous=state.current;om_get_view(&state);
     #if K230_PAGE_SMOKE_TEST
@@ -318,7 +326,7 @@ static void tick(lv_timer_t *t){(void)t;if(!root)return;ms_item previous=state.c
     if(!state.busy&&state.action==OM_SAVE&&state.error==MS_OK&&page==SERVER){ms_erase(&draft,sizeof(draft));page=LIBRARY;om_submit(OM_LIBRARY,NULL,0,NULL);redraw=1;}
     if(strcmp(previous.id,state.current.id)) cover_id[0]=0;
     if(redraw)render();else update();
-    thumbnail_tick();
+    thumbnail_tick(1);
     const char *id=page==PLAYER?state.current.cover:page==ALBUM?detail.parent.cover:"";
     if(!state.busy&&id[0]&&strcmp(id,cover_id)){snprintf(cover_id,sizeof(cover_id),"%s",id);om_submit(OM_COVER,id,0,NULL);}
 }
