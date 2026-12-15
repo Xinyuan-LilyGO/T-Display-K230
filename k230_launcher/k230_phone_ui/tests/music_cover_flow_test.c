@@ -61,6 +61,7 @@ static void sample(const char *phase){
 }
 static void first_row(const char *phase){
     sample(phase);for(int i=0;i<20&&ready()<4;i++){step();sample(phase);}assert(ready()>=4);
+    assert(memcmp(thumbnails[0].pixels,thumbnails[1].pixels,THUMB_SIZE*THUMB_SIZE*2));
     for(int i=0;i<4;i++){
         assert(!lv_obj_has_flag(thumbnails[i].image,LV_OBJ_FLAG_HIDDEN));
         lv_area_t a;lv_obj_get_coords(thumbnails[i].image,&a);

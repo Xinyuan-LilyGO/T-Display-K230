@@ -28,7 +28,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 data = b'invalid image'
             else:
                 i = int(cover.split('-')[-1])
-                data = b'P6\n2 2\n255\n' + bytes([64 + i % 128, 80, 160]) * 4
+                data = b'P6\n2 2\n255\n' + bytes([32 + (i * 29) % 200, (i * 47) % 256, 160]) * 4
         else:
             counts['metadata_requests'] += 1
             albums = [{'id': f'album-{i}', 'name': f'Album {i}', 'artist': 'Synthetic artist', 'coverArt': f'cover-{i}'} for i in range(count)]
