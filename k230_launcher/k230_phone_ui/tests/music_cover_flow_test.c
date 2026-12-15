@@ -7,9 +7,20 @@
 #include <stdlib.h>
 #include <time.h>
 #include <stdint.h>
+#include <lvgl/src/misc/cache/instance/lv_image_cache.h>
+#include <lvgl/src/misc/lv_iter.h>
+#include <lvgl/src/draw/lv_image_decoder_private.h>
 static uint16_t framebuffer[1232*568];
 static unsigned hits,misses,transfers,decodes,evictions,flushes,ready_events,object_creates,draws;
-static unsigned lvgl_cache_hits;
+static unsigned lvgl_cache_entries(void) {
+    if(!lv_image_cache_is_enabled()) return 0;
+    lv_iter_t *iter=lv_image_cache_iter_create();
+    if(!iter) return 0;
+    size_t size=lv_cache_entry_get_size(sizeof(lv_image_cache_data_t));
+    void *entry=calloc(1,size);unsigned count=0;
+    if(entry) while(lv_iter_next(iter,entry)==LV_RESULT_OK) count++;
+    free(entry);lv_iter_destroy(iter);return count;
+}
 static void cover_event(const char *event) {
     struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);
     printf("{\"event\":\"%s\",\"wall_us\":%llu}\n",event,(unsigned long long)t.tv_sec*1000000+t.tv_nsec/1000);
@@ -64,8 +75,8 @@ static void step(void){lv_tick_inc(200);drain();tick(NULL);lv_refr_now(NULL);}
 static int ready(void){int n=0;for(int i=0;i<thumbnail_count;i++)n+=thumbnails[i].pixels!=NULL;return n;}
 static void sample(const char *phase){
     struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);
-    printf("{\"phase\":\"%s\",\"wall_us\":%llu,\"ui_ms\":%u,\"ready\":%d,\"ready_events\":%u,\"objects\":%u,\"draws\":%u,\"hit\":%u,\"miss\":%u,\"transfer\":%u,\"decode\":%u,\"evict\":%u,\"flush\":%u,\"lvgl_image_cache_enabled\":%d,\"lvgl_image_cache_hits\":%u}\n",
-        phase,(unsigned long long)t.tv_sec*1000000+t.tv_nsec/1000,lv_tick_get(),ready(),ready_events,object_creates,draws,hits,misses,transfers,decodes,evictions,flushes,lv_image_cache_is_enabled(),lvgl_cache_hits);fflush(stdout);
+    printf("{\"phase\":\"%s\",\"wall_us\":%llu,\"ui_ms\":%u,\"ready\":%d,\"ready_events\":%u,\"objects\":%u,\"draws\":%u,\"hit\":%u,\"miss\":%u,\"transfer\":%u,\"decode\":%u,\"evict\":%u,\"flush\":%u,\"lvgl_image_cache_enabled\":%d,\"lvgl_image_cache_entries\":%u}\n",
+        phase,(unsigned long long)t.tv_sec*1000000+t.tv_nsec/1000,lv_tick_get(),ready(),ready_events,object_creates,draws,hits,misses,transfers,decodes,evictions,flushes,lv_image_cache_is_enabled(),lvgl_cache_entries());fflush(stdout);
 }
 static void first_row(const char *phase){
     sample(phase);for(int i=0;i<20&&ready()<4;i++){step();sample(phase);}assert(ready()>=4);
@@ -82,7 +93,7 @@ int main(int argc,char **argv){assert(argc==3);mkdir(OM_RUNTIME_DIR,0700);curl_g
     pthread_once(&once,no_threads);initialized=1;snprintf(config.url,sizeof(config.url),"%s",argv[1]);strcpy(config.user,"fixture");strcpy(config.password,"fixture");view.configured=1;view.index=-1;
     lv_init();
     if(getenv("K230_LVGL_IMAGE_CACHE_PROBE"))lv_image_cache_resize(OM_COVER_BYTES*4,true);
-    printf("{\"event\":\"lvgl_image_cache_state\",\"enabled\":%d,\"hits\":%u}\n",lv_image_cache_is_enabled(),lvgl_cache_hits);
+    printf("{\"event\":\"lvgl_image_cache_state\",\"enabled\":%d,\"entries\":%u}\n",lv_image_cache_is_enabled(),lvgl_cache_entries());
     ui_theme_init();ui_fonts_init();lv_display_t *d=lv_display_create(1232,568);lv_display_set_color_format(d,LV_COLOR_FORMAT_RGB565);static unsigned char buf[1232*80*4];lv_display_set_buffers(d,buf,NULL,sizeof(buf),LV_DISPLAY_RENDER_MODE_PARTIAL);lv_display_set_flush_cb(d,flush);lv_obj_t *screen=lv_screen_active();
     ui_online_music_create(screen);first_row("cold");
     int count=atoi(argv[2]);
