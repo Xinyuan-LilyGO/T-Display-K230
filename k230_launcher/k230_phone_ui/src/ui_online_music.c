@@ -35,7 +35,7 @@ static lv_image_dsc_t cover_dsc;
 #define THUMB_SIZE 160
 /* Each decoded tile owns its pixels until the LVGL tree is deleted. Only
  * visible album tiles start requests; the existing worker serializes curl/ffmpeg. */
-typedef struct {lv_obj_t *image,*placeholder;lv_image_dsc_t dsc;uint16_t *pixels;int attempted;} album_thumb;
+typedef struct {lv_obj_t *image,*placeholder;lv_image_dsc_t dsc;uint16_t *pixels;int attempted,drawn;} album_thumb;
 static album_thumb thumbnails[MS_MAX_ITEMS];
 static int thumbnail_count,thumbnail_pending=-1;
 static unsigned thumbnail_revision;
@@ -43,6 +43,14 @@ static void clear_thumbnails(void){
     for(int i=0;i<thumbnail_count;i++){lv_image_cache_drop(&thumbnails[i].dsc);free(thumbnails[i].pixels);}
     memset(thumbnails,0,sizeof(thumbnails));thumbnail_count=0;thumbnail_pending=-1;
 }
+#if K230_PAGE_SMOKE_TEST
+static void thumbnail_drawn(lv_event_t *e){
+    int i=(int)(intptr_t)lv_event_get_user_data(e);
+    if(i>=0&&i<thumbnail_count&&!thumbnails[i].drawn){
+        thumbnails[i].drawn=1;om_cover_test_trace("lvgl_draw",i);
+    }
+}
+#endif
 static int thumbnail_bind(album_thumb *t){
     t->pixels=malloc(THUMB_SIZE*THUMB_SIZE*2);
     if(!t->pixels)return 0;
@@ -52,6 +60,9 @@ static int thumbnail_bind(album_thumb *t){
     t->dsc.header.w=THUMB_SIZE;t->dsc.header.h=THUMB_SIZE;t->dsc.header.stride=THUMB_SIZE*2;
     t->dsc.data_size=THUMB_SIZE*THUMB_SIZE*2;t->dsc.data=(const uint8_t *)t->pixels;
     lv_image_set_src(t->image,&t->dsc);lv_obj_remove_flag(t->image,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(t->placeholder,LV_OBJ_FLAG_HIDDEN);
+#if K230_PAGE_SMOKE_TEST
+    om_cover_test_trace("thumbnail_bind",(int)(t-thumbnails));
+#endif
     return 1;
 }
 static void thumbnail_tick(int allow_requests){
@@ -298,6 +309,9 @@ static void render(void){if(!root)return;lv_obj_clean(root);clear_thumbnails();b
                 lv_obj_t *frame=panel(tile,(card-size)/2,10,size,size);lv_obj_clear_flag(frame,LV_OBJ_FLAG_CLICKABLE);
                 album_thumb *t=&thumbnails[i];t->placeholder=text(frame,LV_SYMBOL_AUDIO,0,(size-30)/2,size,30,ACCENT);lv_obj_set_style_text_align(t->placeholder,LV_TEXT_ALIGN_CENTER,0);
                 t->image=lv_image_create(frame);lv_obj_center(t->image);lv_obj_add_flag(t->image,LV_OBJ_FLAG_HIDDEN);lv_obj_clear_flag(t->image,LV_OBJ_FLAG_CLICKABLE);lv_image_set_scale(t->image,size*256/THUMB_SIZE);
+#if K230_PAGE_SMOKE_TEST
+                lv_obj_add_event_cb(t->image,thumbnail_drawn,LV_EVENT_DRAW_POST,(void *)(intptr_t)i);
+#endif
                 thumbnail_count=i+1;
                 lv_obj_t *title=text(tile,r->items[i].title,14,tile_h-104,card-28,24,INK);
                 lv_obj_set_height(title,64);lv_label_set_long_mode(title,LV_LABEL_LONG_WRAP);
@@ -330,12 +344,20 @@ static void tick(lv_timer_t *t){(void)t;if(!root)return;ms_item previous=state.c
     const char *id=page==PLAYER?state.current.cover:page==ALBUM?detail.parent.cover:"";
     if(!state.busy&&id[0]&&strcmp(id,cover_id)){snprintf(cover_id,sizeof(cover_id),"%s",id);om_submit(OM_COVER,id,0,NULL);}
 }
-void ui_online_music_create(lv_obj_t *scr){om_init();om_get_view(&state);om_get_config(&draft);root=lv_obj_create(scr);lv_obj_remove_style_all(root);lv_obj_set_pos(root,0,54);lv_obj_set_size(root,ui_screen_width(),ui_screen_height()-54);lv_obj_clear_flag(root,LV_OBJ_FLAG_SCROLLABLE);lv_obj_set_style_bg_opa(root,LV_OPA_COVER,0);
+void ui_online_music_create(lv_obj_t *scr){
+#if K230_PAGE_SMOKE_TEST
+    om_cover_test_trace("ui_create",page);
+#endif
+    om_init();om_get_view(&state);om_get_config(&draft);root=lv_obj_create(scr);lv_obj_remove_style_all(root);lv_obj_set_pos(root,0,54);lv_obj_set_size(root,ui_screen_width(),ui_screen_height()-54);lv_obj_clear_flag(root,LV_OBJ_FLAG_SCROLLABLE);lv_obj_set_style_bg_opa(root,LV_OPA_COVER,0);
     if(!state.configured)page=SERVER;else if(!created && state.queue_count)page=PLAYER;created=1;cover_id[0]=0;
     if(page==LIBRARY&&!state.busy)om_submit(OM_LIBRARY,NULL,offset,NULL);
     render();timer=lv_timer_create(tick,200,NULL);
 }
-void ui_online_music_cleanup(void){ui_input_dialog_close_active();if(timer){lv_timer_delete(timer);timer=NULL;}clear_thumbnails();root=body=NULL;volume_label=NULL;mini_title=mini_play=play_label=time_label=state_label=seek_slider=cover_image=cover_placeholder=NULL;ms_erase(&draft,sizeof(draft));}
+void ui_online_music_cleanup(void){
+#if K230_PAGE_SMOKE_TEST
+    if(root)om_cover_test_trace("ui_cleanup",page);
+#endif
+    ui_input_dialog_close_active();if(timer){lv_timer_delete(timer);timer=NULL;}clear_thumbnails();root=body=NULL;volume_label=NULL;mini_title=mini_play=play_label=time_label=state_label=seek_slider=cover_image=cover_placeholder=NULL;ms_erase(&draft,sizeof(draft));}
 int ui_online_music_handle_back(void){if(!root||page==LIBRARY)return 0;if(playback_panel){playback_panel=0;render();return 1;}page=LIBRARY;autoplay_id[0]=0;om_submit(OM_LIBRARY,NULL,offset,NULL);render();return 1;}
 
 #if K230_PAGE_SMOKE_TEST
