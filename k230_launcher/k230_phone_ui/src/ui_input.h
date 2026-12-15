@@ -30,6 +30,9 @@ typedef struct {
 
 void ui_input_dialog_open(const ui_input_dialog_config_t *config);
 void ui_input_dialog_close_active(void);
+#if K230_PAGE_SMOKE_TEST
+void ui_input_test_tick(void);
+#endif
 int ui_input_handle_back(void);
 int ui_input_sensitive_active(void);
 void ui_input_set_soft_keyboard_enabled(int enabled);

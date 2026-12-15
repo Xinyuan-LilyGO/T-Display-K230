@@ -226,7 +226,10 @@ static void *run(void *unused)
         if(ha_client_get_snapshot(&snapshot) == HA_CLIENT_OK) {
             if(snapshot.version != snapshot_version) {
                 snapshot_version = snapshot.version;
+                ha_client_get_config(&config);
+                if(snapshot.config_generation != view.config_generation)load_cards(&cards,config.base_url);
                 pthread_mutex_lock(&lock);
+                view.config=config;view.cards=cards;
                 view.connection = snapshot.connection;
                 view.error = snapshot.error;
                 view.stale = snapshot.stale;

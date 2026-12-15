@@ -55,7 +55,7 @@ int main(void){lv_init();ui_theme_init();ui_fonts_init();lv_display_t *d=lv_disp
  assert(thumbnail_pending==2);cover_done(0);assert(!thumbnails[2].pixels&&thumbnails[2].attempted&&!lv_obj_has_flag(thumbnails[2].placeholder,LV_OBJ_FLAG_HIDDEN));
  tick(NULL);assert(thumbnail_pending==-1); /* Failed art does not retry each tick. */
  page=ARTIST;state=mock;render();tick(NULL);assert(thumbnail_count==3&&thumbnail_pending==0);cover_done(1);assert(thumbnails[0].pixels);
- page=SERVER;render();assert(thumbnail_count==0&&thumbnail_pending==-1);click("••••••••");assert(input_config.password_mode&&input_config.password_no_reveal);input_done("fixture-new",(void *)2);assert(!find(root,"fixture-new"));click("测试连接");assert(submitted==OM_TEST);
+ page=SERVER;render();assert(thumbnail_count==0&&thumbnail_pending==-1);click("fixture");assert(!input_config.password_mode&&!strcmp(input_config.submit_text,"OK"));click("••••••••");assert(input_config.password_mode&&!input_config.password_no_reveal);assert(!strcmp(input_config.submit_text,"OK"));input_done("fixture-new",(void *)2);assert(!find(root,"fixture-new"));click("测试连接");assert(submitted==OM_TEST);
  mock.busy=0;mock.error=MS_AUTH;tick(NULL);assert(find(root,"Login failed"));
  fill_album();page=ALBUM;state=mock;detail=mock.result;render();click("播放专辑");assert(page==PLAYER&&play_count==1&&stop_count==1);tick(NULL);click(LV_SYMBOL_PAUSE);tick(NULL);assert(mock.state==OM_PAUSED&&pause_count==1);
  strcpy(mock.current.cover,"fixture-cover");mock_cover_available=1;tick(NULL);cover_done(1);assert(!lv_obj_has_flag(cover_image,LV_OBJ_FLAG_HIDDEN));
@@ -77,6 +77,7 @@ int main(void){lv_init();ui_theme_init();ui_fonts_init();lv_display_t *d=lv_disp
   lv_obj_send_event(tools[2],LV_EVENT_CLICKED,NULL);assert(playback_panel==2&&find(root,"曲目信息"));click("关闭");
   lv_obj_send_event(tools[1],LV_EVENT_CLICKED,NULL);assert(playback_panel==1&&find(root,"Second song"));click("Second song");tick(NULL);assert(mock.index==1);om_select(0);mock.state=OM_PAUSED;tick(NULL);
   lv_obj_update_layout(root);assert(lv_obj_get_y(transport_prev)+d<lv_obj_get_height(body));assert(lv_obj_get_height(seek_slider)>=8);
+  if(landscape){frame=lv_obj_get_parent(cover_image);assert(lv_obj_get_width(frame)>=320&&lv_obj_get_width(frame)<=440);assert(lv_obj_get_y(transport_prev)+d<lv_obj_get_y(seek_slider));assert(lv_obj_get_y(tools[0])>lv_obj_get_y(seek_slider));}
  }
  assert(ui_online_music_handle_back()&&page==LIBRARY);assert(!ui_online_music_handle_back());
  ui_online_music_cleanup();assert(!root&&!timer);for(size_t i=0;i<sizeof(draft);i++)assert(((unsigned char *)&draft)[i]==0);

@@ -15,7 +15,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#define HA_DEFAULT_PATH UI_PREFS_DIR "/home_assistant.json"
+#define HA_DEFAULT_PATH "/root/app-data/home_assistant.json"
+#define HA_LEGACY_PATH UI_PREFS_DIR "/home_assistant.json"
 #define HA_RESPONSE_MAX (16U * 1024U * 1024U)
 
 typedef struct {
@@ -44,6 +45,8 @@ static struct {
     request_t requests[HA_CLIENT_MAX_REQUESTS];
 } client = {.lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER};
 static uint64_t next_id = 1, version_counter, generation_counter;
+static struct stat config_stamp;
+static void remember_config_stamp(void){if(stat(client.path,&config_stamp))memset(&config_stamp,0,sizeof(config_stamp));}
 static void wipe(void *p, size_t size)
 {
     volatile unsigned char *bytes = p;
@@ -162,8 +165,7 @@ static ha_client_error_t persist(const credentials_t *credentials,
     char temporary[sizeof(client.path) + 16];
     snprintf(temporary, sizeof(temporary), "%s.XXXXXX", client.path);
     if(!strcmp(client.path, HA_DEFAULT_PATH)) {
-        if((mkdir("/root/.config", 0755) && errno != EEXIST) ||
-           (mkdir(UI_PREFS_DIR, 0755) && errno != EEXIST)) goto cleanup;
+        if(mkdir("/root/app-data",0700) && errno!=EEXIST) goto cleanup;
     }
     int fd = mkstemp(temporary);
     if(fd < 0) goto cleanup;
@@ -179,6 +181,7 @@ static ha_client_error_t persist(const credentials_t *credentials,
     if(close(fd)) { fd = -1; goto close_file; }
     fd = -1;
     if(rename(temporary, client.path)) goto close_file;
+    remember_config_stamp();
     error = HA_CLIENT_OK;
 close_file:
     if(fd >= 0) close(fd);
@@ -189,7 +192,9 @@ cleanup:
 }
 static ha_client_error_t load_config(void)
 {
-    FILE *file = fopen(client.path, "rb");
+    int fd=open(client.path,O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+    FILE *file = fd<0 ? NULL : fdopen(fd,"rb");
+    if(fd>=0&&!file)close(fd);
     if(!file) return errno == ENOENT ? HA_CLIENT_OK : HA_CLIENT_ERROR_STORAGE;
     char data[32768];
     size_t size = fread(data, 1, sizeof(data) - 1, file);
@@ -447,6 +452,21 @@ static void *worker_main(void *unused)
     uint64_t next_refresh = 0;
     pthread_mutex_lock(&client.lock);
     while(!client.stopping) {
+        struct stat stamp;
+        if(!stat(client.path,&stamp) && S_ISREG(stamp.st_mode) &&
+           (stamp.st_ino!=config_stamp.st_ino || stamp.st_size!=config_stamp.st_size ||
+            stamp.st_mtim.tv_sec!=config_stamp.st_mtim.tv_sec || stamp.st_mtim.tv_nsec!=config_stamp.st_mtim.tv_nsec)) {
+            /* Invalid/incomplete MTP writes keep the last working credentials.
+             * Retry after the next write; no secret or parser input is logged. */
+            config_stamp=stamp;
+            if(load_config()==HA_CLIENT_OK) {
+                chmod(client.path,0600);
+                memset(&client.snapshot,0,sizeof(client.snapshot));
+                client.snapshot.config_generation=++generation_counter;
+                client.snapshot.version=++version_counter;client.snapshot.stale=true;
+                client.snapshot.connection=HA_CLIENT_CONNECTION_CONNECTING;next_refresh=0;
+            }
+        }
         request_t *slot = NULL;
         for(size_t i = 0; i < HA_CLIENT_MAX_REQUESTS; ++i) {
             request_t *candidate = &client.requests[i];
@@ -519,7 +539,13 @@ ha_client_error_t ha_client_init(const ha_client_options_t *options)
     pthread_mutex_lock(&client.lock);
     copy_text(client.path, sizeof(client.path), path);
     client.interval = interval; client.timeout = timeout; client.stopping = false;
-    ha_client_error_t error = load_config();
+    ha_client_error_t error;
+    if(!strcmp(path,HA_DEFAULT_PATH) && access(path,F_OK) && !access(HA_LEGACY_PATH,F_OK)) {
+        copy_text(client.path,sizeof(client.path),HA_LEGACY_PATH);error=load_config();
+        copy_text(client.path,sizeof(client.path),path);
+        if(!error)error=persist(&client.credentials,&client.selected);
+    } else error=load_config();
+    remember_config_stamp();
     client.snapshot.config_generation = ++generation_counter;
     client.snapshot.version = ++version_counter;
     client.snapshot.stale = true;

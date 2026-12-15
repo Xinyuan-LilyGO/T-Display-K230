@@ -50,6 +50,8 @@ cd t-display-k230
 ## 应用使用说明
 
 每个 launcher 应用的用途和用法请看 [docs/APPS_CN.md](docs/APPS_CN.md)。
+Home Assistant 配置、在线音乐、备份、网络状态和键盘操作请看
+[Launcher 功能与使用](docs/LAUNCHER_USAGE_CN.md)。
 离线地图瓦片下载和安装方式请看 [docs/MAPS_CN.md](docs/MAPS_CN.md)。
 新增应用和可选外设处理规则请看
 [docs/APP_DEVELOPMENT_RULES_CN.md](docs/APP_DEVELOPMENT_RULES_CN.md)。

@@ -120,6 +120,7 @@ typedef enum {
     PAGE_REBOOT,
     PAGE_NRF52840_DFU,
     PAGE_STORAGE_EXPAND,
+    PAGE_BACKUP,
     PAGE_QR_SCANNER,
     PAGE_GAMEBOY,
     PAGE_HOME_ASSISTANT,
@@ -202,6 +203,7 @@ void ui_trim_text(char *text);
 int ui_read_file_first_line(const char *path, char *buf, size_t len);
 int ui_read_cmd_first_line(const char *cmd, char *buf, size_t len);
 int ui_read_iface_carrier(const char *iface);
+int ui_network_active_ipv4(char *iface, size_t iface_len, char *ip, size_t ip_len);
 int ui_read_iface_ip(const char *iface, char *buf, size_t len);
 void ui_read_iface_state(const char *iface, char *buf, size_t len,
                          uint32_t *color);

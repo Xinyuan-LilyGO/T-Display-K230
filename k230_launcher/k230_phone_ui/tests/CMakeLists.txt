@@ -74,3 +74,10 @@ target_compile_options(music_ui_test PRIVATE -ffunction-sections -fdata-sections
 target_link_options(music_ui_test PRIVATE -Wl,--gc-sections)
 target_link_libraries(music_ui_test PRIVATE lvgl::lvgl pthread m)
 add_test(NAME music_ui_flows COMMAND music_ui_test)
+
+add_executable(network_route_test network_route_test.c)
+target_include_directories(network_route_test PRIVATE ${SRC} ${LVGL_PARENT})
+target_compile_options(network_route_test PRIVATE -ffunction-sections -fdata-sections -Wall -Wextra)
+target_link_options(network_route_test PRIVATE -Wl,--gc-sections)
+target_link_libraries(network_route_test PRIVATE lvgl::lvgl pthread m)
+add_test(NAME active_network_route COMMAND network_route_test)

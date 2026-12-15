@@ -658,7 +658,8 @@ lv_obj_t *ui_create_page_icon(lv_obj_t *parent, page_id_t page,
     if(asset) {
         lv_obj_t *img = lv_image_create(parent);
         lv_obj_t *marker;
-        int icon_px_inner = icon_px > 0 ? (icon_px * 68) / 100 : 96;
+        int ratio = page == PAGE_HOME_ASSISTANT ? 54 : 68;
+        int icon_px_inner = icon_px > 0 ? (icon_px * ratio) / 100 : 96;
         int source_w = (int)asset->header.w;
         int scale = source_w > 0 ? (icon_px_inner * 256) / source_w : 256;
 
@@ -681,7 +682,8 @@ lv_obj_t *ui_create_page_icon(lv_obj_t *parent, page_id_t page,
     if(path && ui_path_exists(path)) {
         lv_obj_t *img = lv_image_create(parent);
         lv_obj_t *marker;
-        int icon_px_inner = icon_px > 0 ? (icon_px * 74) / 100 : 96;
+        int ratio = page == PAGE_HOME_ASSISTANT ? 58 : 74;
+        int icon_px_inner = icon_px > 0 ? (icon_px * ratio) / 100 : 96;
         int monochrome = page == PAGE_WEATHER;
         int scale = monochrome ? LV_SCALE_NONE : (icon_px_inner * 256) / 96;
 

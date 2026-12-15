@@ -4554,11 +4554,13 @@ static void keyboard_hotkey_osd_reposition(void)
     }
     if(keyboard_hotkey_osd_title_label) {
         lv_obj_set_width(keyboard_hotkey_osd_title_label, title_w);
-        lv_obj_align(keyboard_hotkey_osd_title_label, LV_ALIGN_TOP_LEFT, 54, 2);
+        lv_obj_set_width(keyboard_hotkey_osd_title_label, box_w - 86);
+        lv_label_set_long_mode(keyboard_hotkey_osd_title_label, LV_LABEL_LONG_DOT);
+        lv_obj_align(keyboard_hotkey_osd_title_label, LV_ALIGN_TOP_LEFT, 54, 0);
     }
     if(keyboard_hotkey_osd_value_label) {
         lv_obj_set_width(keyboard_hotkey_osd_value_label, value_w);
-        lv_obj_align(keyboard_hotkey_osd_value_label, LV_ALIGN_TOP_RIGHT, 0, 4);
+        lv_obj_align(keyboard_hotkey_osd_value_label, LV_ALIGN_TOP_RIGHT, 0, 38);
     }
     if(keyboard_hotkey_osd_bar) {
         lv_obj_set_width(keyboard_hotkey_osd_bar, box_w - 32);
@@ -4720,7 +4722,7 @@ static void keyboard_hotkey_adjust_keyboard_backlight(int delta)
     int step = 10;
     int next_value = clamp_int(value + delta * step, 0, 100);
 
-    keyboard_backlight_apply(next_value, keyboard_backlight_pref_frequency_hz(),
+    if(next_value != value) keyboard_backlight_apply(next_value, keyboard_backlight_pref_frequency_hz(),
                              1);
     keyboard_hotkey_show_osd("Keyboard backlight", LV_SYMBOL_KEYBOARD,
                              next_value, 0xA855F7);
@@ -4966,7 +4968,7 @@ static void extension_keyboard_repeat_clear(void)
 
 static void extension_keyboard_repeat_start(int code, uint32_t key)
 {
-    if(key == 0 || extension_keyboard_is_modifier_code(code)) {
+    if((key == 0 && keyboard_hotkey_code_to_index(code) < 0) || extension_keyboard_is_modifier_code(code)) {
         extension_keyboard_repeat_clear();
         return;
     }
@@ -4981,7 +4983,7 @@ static void extension_keyboard_repeat_poll(void)
     uint64_t now;
     int emitted = 0;
 
-    if(!extension_keyboard_repeat_code || extension_keyboard_repeat_key == 0) {
+    if(!extension_keyboard_repeat_code) {
         return;
     }
     if(!keyboard_code_is_pressed(extension_keyboard_repeat_code)) {
@@ -4992,7 +4994,9 @@ static void extension_keyboard_repeat_poll(void)
     now = ui_monotonic_us();
     while(extension_keyboard_repeat_next_us &&
           now >= extension_keyboard_repeat_next_us && emitted < 4) {
-        extension_keyboard_deliver_key(extension_keyboard_repeat_code,
+        if(keyboard_hotkey_code_to_index(extension_keyboard_repeat_code) >= 0)
+            keyboard_hotkey_handle_fkey(extension_keyboard_repeat_code);
+        else extension_keyboard_deliver_key(extension_keyboard_repeat_code,
                                        extension_keyboard_repeat_key);
         extension_keyboard_repeat_next_us += EXT_KEY_REPEAT_PERIOD_US;
         emitted++;
@@ -5184,7 +5188,12 @@ static void extension_keyboard_enqueue_tca_event(int code, int pressed)
     ui_haptic_play_keyboard();
 
     if(keyboard_hotkey_handle_fkey(code)) {
+        keyboard_hotkey_action_t a=keyboard_hotkey_get_action(keyboard_hotkey_code_to_index(code));
         extension_keyboard_repeat_clear();
+        if(a==KEYBOARD_HOTKEY_KEYBOARD_BACKLIGHT_DOWN || a==KEYBOARD_HOTKEY_KEYBOARD_BACKLIGHT_UP ||
+           a==KEYBOARD_HOTKEY_BRIGHTNESS_DOWN || a==KEYBOARD_HOTKEY_BRIGHTNESS_UP ||
+           a==KEYBOARD_HOTKEY_VOLUME_DOWN || a==KEYBOARD_HOTKEY_VOLUME_UP)
+            extension_keyboard_repeat_start(code,0);
         return;
     }
 
@@ -9681,3 +9690,17 @@ void ui_hardware_cleanup(void)
     xl9555_config_label = NULL;
     memset(xl9555_led_btn, 0, sizeof(xl9555_led_btn));
 }
+
+#if K230_PAGE_SMOKE_TEST
+void ui_hardware_test_tick(void)
+{
+    FILE *f=fopen("/tmp/k230-keyboard-command","r");int pressed,code;
+    if(f){int n=fscanf(f,"%d %d",&code,&pressed);fclose(f);unlink("/tmp/k230-keyboard-command");
+        if(n==2&&code>0&&code<=TCA8418_ROWS*TCA8418_COLS){
+            pthread_mutex_lock(&tca8418_event_lock);keyboard_key_pressed[(code-1)/TCA8418_COLS][(code-1)%TCA8418_COLS]=!!pressed;pthread_mutex_unlock(&tca8418_event_lock);
+            extension_keyboard_enqueue_tca_event(code,pressed);
+        }
+    }
+    f=fopen("/tmp/k230-keyboard-status","w");if(f){fprintf(f,"backlight=%d repeat_code=%d active=%d\n",ui_hardware_keyboard_backlight_get(),extension_keyboard_repeat_code,extension_keyboard_active);fclose(f);}
+}
+#endif

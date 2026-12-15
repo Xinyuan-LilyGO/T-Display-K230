@@ -792,6 +792,9 @@ void ui_settings_create(lv_obj_t *scr)
                         "Use full SD card capacity for apps and media.",
                         0x25C281, PAGE_STORAGE_EXPAND);
     y = settings_next_row_y(y);
+    ui_settings_nav_row(body, y, "SD", "Backup & restore",
+                        "Transfer settings and games using MTP", 0x25C281, PAGE_BACKUP);
+    y = settings_next_row_y(y);
     ui_settings_nav_row(body, y, LV_SYMBOL_LIST, "System",
                         "Kernel, CPU, memory, storage", 0xF5A524,
                         PAGE_SYSTEM);

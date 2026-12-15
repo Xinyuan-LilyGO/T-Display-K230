@@ -90,6 +90,9 @@ void ui_button_test_create(lv_obj_t *scr);
 void ui_int0_test_create(lv_obj_t *scr);
 void ui_xl9555_led_create(lv_obj_t *scr);
 void ui_hardware_cleanup(void);
+#if K230_PAGE_SMOKE_TEST
+void ui_hardware_test_tick(void);
+#endif
 
 #ifdef __cplusplus
 }

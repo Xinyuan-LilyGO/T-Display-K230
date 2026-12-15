@@ -15,6 +15,8 @@
 #include <string.h>
 #include <arpa/inet.h>
 #include <ifaddrs.h>
+#include <net/if.h>
+#include <limits.h>
 #include <netinet/in.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -1108,7 +1110,9 @@ int ui_read_iface_ip(const char *iface, char *buf, size_t len)
         struct sockaddr_in *sin;
 
         if(!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET ||
-           strcmp(ifa->ifa_name, iface) != 0) {
+           strcmp(ifa->ifa_name, iface) != 0 ||
+           !(ifa->ifa_flags & IFF_UP) || !(ifa->ifa_flags & IFF_RUNNING) ||
+           ui_read_iface_carrier(iface) != 1) {
             continue;
         }
         sin = (struct sockaddr_in *)ifa->ifa_addr;
@@ -1123,6 +1127,23 @@ int ui_read_iface_ip(const char *iface, char *buf, size_t len)
         snprintf(buf, len, "--");
     }
     return rc;
+}
+
+/* Select the lowest metric live IPv4 default route, exactly as routing does.
+ * An assigned address alone is not proof of a connected interface. */
+int ui_network_active_ipv4(char *iface, size_t iface_len, char *ip, size_t ip_len)
+{
+    FILE *f=fopen("/proc/net/route","r");char line[512],name[64],candidate[64];
+    unsigned long destination,gateway,flags,metric,best=ULONG_MAX;int found=0;
+    if(iface_len)iface[0]=0;if(ip_len)snprintf(ip,ip_len,"%s",ui_tr("Not connected"));
+    if(!f)return -1;
+    while(fgets(line,sizeof(line),f)) {
+        if(sscanf(line,"%63s %lx %lx %lx %*u %*u %lu",name,&destination,&gateway,&flags,&metric)!=5 ||
+           destination!=0 || !(flags&1) || metric>=best ||
+           ui_read_iface_ip(name,candidate,sizeof(candidate)))continue;
+        best=metric;found=1;snprintf(iface,iface_len,"%s",name);snprintf(ip,ip_len,"%s",candidate);
+    }
+    fclose(f);return found?0:-1;
 }
 
 int ui_read_iface_carrier(const char *iface)

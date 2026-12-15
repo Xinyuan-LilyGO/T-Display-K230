@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
+#include <unistd.h>
 
 #define UI_INPUT_LOG_PATH "/tmp/k230_input_dialog.log"
 #define UI_INPUT_PINYIN_DICT_PATH "/root/app/k230_phone_ui/data/pinyin_common.txt"
@@ -540,6 +541,17 @@ static void ui_input_hardware_key_cb(int code, uint32_t key, int pressed,
         break;
     }
 
+    if(comp_len == 0U) {
+        switch(key) {
+        case LV_KEY_LEFT: lv_textarea_cursor_left(state->textarea); break;
+        case LV_KEY_RIGHT: lv_textarea_cursor_right(state->textarea); break;
+        case LV_KEY_UP: lv_textarea_cursor_up(state->textarea); break;
+        case LV_KEY_DOWN: lv_textarea_cursor_down(state->textarea); break;
+        default: goto text_input;
+        }
+        app_request_fast_refresh();return;
+    }
+text_input:
     if(state->keyboard_mode == UI_INPUT_KBD_PINYIN) {
         if((key == LV_KEY_RIGHT || key == LV_KEY_DOWN) &&
            ui_input_pinyin_page(state, 1)) {
@@ -1685,3 +1697,18 @@ void ui_input_hide_inline_active(void)
         ui_input_inline_hide_state(known_inline);
     }
 }
+
+#if K230_PAGE_SMOKE_TEST
+void ui_input_test_tick(void)
+{
+    FILE *f=fopen("/tmp/k230-input-command","r");char command[32],value[256]={0};
+    if(f){int n=fscanf(f,"%31s %255[^\n]",command,value);fclose(f);unlink("/tmp/k230-input-command");
+        if(n>0&&active_dialog){
+            if(!strcmp(command,"cancel"))ui_input_dialog_close_active();
+            else if(!strcmp(command,"toggle")&&active_dialog->eye_button)lv_obj_send_event(active_dialog->eye_button,LV_EVENT_CLICKED,NULL);
+            else if(!strcmp(command,"set")&&n==2)lv_textarea_set_text(active_dialog->textarea,value);
+        }
+    }
+    f=fopen("/tmp/k230-input-status","w");if(f){fprintf(f,"active=%d masked=%d eye=%d cursor=%u\n",active_dialog!=NULL,active_dialog?lv_textarea_get_password_mode(active_dialog->textarea):0,active_dialog&&active_dialog->eye_button,(unsigned)(active_dialog?lv_textarea_get_cursor_pos(active_dialog->textarea):0));fclose(f);}
+}
+#endif

@@ -28,6 +28,8 @@ start_manual()
       exit 0
     fi
     check_mtp_storage_space || exit 1
+    mkdir -p /root/app-data /root/backups
+    chmod 700 /root/app-data /root/backups
 
     modprobe libcomposite
     modprobe usb_f_fs

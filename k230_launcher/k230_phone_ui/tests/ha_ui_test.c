@@ -411,6 +411,12 @@ int main(void)
     lv_obj_t *ta = find_class(lv_layer_top(), &lv_textarea_class); assert(ta);
     assert(lv_textarea_get_password_mode(ta) && lv_textarea_get_password_show_time(ta) == 0);
     hardware_cb(1, 'z', 1, hardware_data); assert(!strcmp(lv_textarea_get_text(ta), "z"));
+    lv_textarea_set_password_mode(ta,false);lv_textarea_set_one_line(ta,false);lv_textarea_set_text(ta,"abc\ndef\nghi");
+    lv_obj_update_layout(ta);lv_textarea_set_cursor_pos(ta,5);
+    hardware_cb(1,LV_KEY_LEFT,1,hardware_data);assert(lv_textarea_get_cursor_pos(ta)==4);
+    hardware_cb(1,LV_KEY_RIGHT,1,hardware_data);assert(lv_textarea_get_cursor_pos(ta)==5);
+    hardware_cb(1,LV_KEY_UP,1,hardware_data);assert(lv_textarea_get_cursor_pos(ta)<4);
+    hardware_cb(1,LV_KEY_DOWN,1,hardware_data);assert(lv_textarea_get_cursor_pos(ta)>=4);
     ui_input_handle_back(); assert(!ui_input_sensitive_active());
     hardware = 0; ui_input_set_soft_keyboard_enabled(1);
     configure("https://auth.invalid"); assert(state.result == HA_CLIENT_ERROR_AUTH);

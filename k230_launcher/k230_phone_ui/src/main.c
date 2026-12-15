@@ -51,6 +51,7 @@
 #include "ui_status_model.h"
 #include "ui_build_info.h"
 #include "ui_weather.h"
+#include "ui_backup.h"
 
 #ifndef LV_SYMBOL_WIFI
 #define LV_SYMBOL_WIFI "WiFi"
@@ -666,6 +667,7 @@ static int shutdown_last_progress = -1;
 static int shutdown_last_fade_log_progress = -1;
 static char status_wifi_state[24] = "on";
 static char status_ble_state[24] = "offline";
+static int status_network_ethernet;
 static int status_wifi_visible = 1;
 static pthread_mutex_t status_state_lock = PTHREAD_MUTEX_INITIALIZER;
 static int status_bar_update_pending;
@@ -772,6 +774,21 @@ static void *wifi_scan_thread_cb(void *arg);
 static void *wifi_connect_thread_cb(void *arg);
 static void update_home_telemetry_labels(int force);
 static void home_summary_refresh(void);
+static void status_ethernet_draw(lv_event_t *event)
+{
+    if(!status_network_ethernet)return;
+    lv_area_t a;lv_obj_get_coords(lv_event_get_target(event),&a);
+    int x=(a.x1+a.x2)/2-12,y=(a.y1+a.y2)/2-10;
+    static const int lines[][4]={{0,0,24,0},{0,0,0,16},{24,0,24,16},{0,16,8,16},
+        {24,16,16,16},{8,16,8,21},{16,16,16,21},{8,21,16,21},
+        {5,4,5,8},{10,4,10,8},{15,4,15,8},{20,4,20,8}};
+    for(unsigned i=0;i<sizeof(lines)/sizeof(lines[0]);i++) {
+        lv_draw_line_dsc_t d;lv_draw_line_dsc_init(&d);d.width=2;d.color=ui_theme_color(0x25C281);
+        d.p1.x=x+lines[i][0];d.p1.y=y+lines[i][1];d.p2.x=x+lines[i][2];d.p2.y=y+lines[i][3];
+        lv_draw_line(lv_event_get_layer(event),&d);
+    }
+}
+
 static void status_bar_update(lv_timer_t *timer);
 static void request_fast_refresh(void);
 static void start_power_key_monitor(void);
@@ -870,6 +887,8 @@ static const char *page_name(page_id_t page)
         return "System";
     case PAGE_STORAGE_EXPAND:
         return "Expand storage";
+    case PAGE_BACKUP:
+        return "Backup & restore";
     case PAGE_DISPLAY:
         return "Display";
     case PAGE_DISPLAY_TEST:
@@ -2390,117 +2409,12 @@ static int read_home_network_summary(char *title, size_t title_len,
                                      char *symbol, size_t symbol_len,
                                      char *buf, size_t len, uint32_t *color)
 {
-    char path[128];
-    char ip[64];
-    int carrier;
-
-    if(!buf || len == 0) {
-        return -1;
-    }
-
-    if(title && title_len > 0) {
-        snprintf(title, title_len, "Network IP");
-    }
-    if(symbol && symbol_len > 0) {
-        snprintf(symbol, symbol_len, "NET");
-    }
-
-    snprintf(path, sizeof(path), "/sys/class/net/%s", NET_ETH_IFACE);
-    if(path_exists(path)) {
-        carrier = ui_read_iface_carrier(NET_ETH_IFACE);
-        if(carrier == 1 &&
-           ui_read_iface_ip(NET_ETH_IFACE, ip, sizeof(ip)) == 0) {
-            char *slash = strchr(ip, '/');
-
-            if(slash) {
-                *slash = '\0';
-            }
-            if(title && title_len > 0) {
-                snprintf(title, title_len, "Ethernet IP");
-            }
-            if(symbol && symbol_len > 0) {
-                snprintf(symbol, symbol_len, "ETH");
-            }
-            snprintf(buf, len, "%s", ip[0] ? ip : "--");
-            if(color) {
-                *color = 0x25C281;
-            }
-            return 0;
-        }
-
-        if(carrier == 1) {
-            if(title && title_len > 0) {
-                snprintf(title, title_len, "Ethernet IP");
-            }
-            if(symbol && symbol_len > 0) {
-                snprintf(symbol, symbol_len, "ETH");
-            }
-            snprintf(buf, len, "No IP");
-            if(color) {
-                *color = 0xF5A524;
-            }
-            return -1;
-        }
-    }
-
-    snprintf(path, sizeof(path), "/sys/class/net/%s", NET_WIFI_IFACE);
-    if(path_exists(path) &&
-       ui_read_iface_ip(NET_WIFI_IFACE, ip, sizeof(ip)) == 0) {
-        char *slash = strchr(ip, '/');
-
-        if(slash) {
-            *slash = '\0';
-        }
-        if(title && title_len > 0) {
-            snprintf(title, title_len, "WiFi IP");
-        }
-        if(symbol && symbol_len > 0) {
-            snprintf(symbol, symbol_len, "WIFI");
-        }
-        snprintf(buf, len, "%s", ip[0] ? ip : "--");
-        if(color) {
-            *color = 0x22D3EE;
-        }
-        return 0;
-    }
-
-    snprintf(path, sizeof(path), "/sys/class/net/%s", NET_ETH_IFACE);
-    if(path_exists(path)) {
-        carrier = ui_read_iface_carrier(NET_ETH_IFACE);
-        if(title && title_len > 0) {
-            snprintf(title, title_len, "Ethernet IP");
-        }
-        if(symbol && symbol_len > 0) {
-            snprintf(symbol, symbol_len, "ETH");
-        }
-        snprintf(buf, len, carrier == 0 ? "No link" :
-                 carrier == 1 ? "No IP" : "Unknown");
-        if(color) {
-            *color = carrier == 1 ? 0xF5A524 : 0x9AA4AF;
-        }
-        return -1;
-    }
-
-    snprintf(path, sizeof(path), "/sys/class/net/%s", NET_WIFI_IFACE);
-    if(path_exists(path)) {
-        if(title && title_len > 0) {
-            snprintf(title, title_len, "WiFi IP");
-        }
-        if(symbol && symbol_len > 0) {
-            snprintf(symbol, symbol_len, "WIFI");
-        }
-        snprintf(buf, len, "No link");
-        if(color) {
-            *color = 0x9AA4AF;
-        }
-        return -1;
-    }
-
-    snprintf(buf, len, "Missing");
-    if(color) {
-        *color = 0x9AA4AF;
-    }
-    return -1;
+    char iface[64];int rc=ui_network_active_ipv4(iface,sizeof(iface),buf,len);
+    int ethernet=!strcmp(iface,NET_ETH_IFACE),wifi=!strcmp(iface,NET_WIFI_IFACE);
+    if(title&&title_len)snprintf(title,title_len,"%s",ethernet?"Ethernet IP":wifi?"WiFi IP":"Network IP");
+    if(symbol&&symbol_len)snprintf(symbol,symbol_len,"%s",ethernet?"ETH":wifi?"WIFI":"NET");
+    if(color)*color=rc?0x9AA4AF:ethernet?0x25C281:0x22D3EE;
+    return rc;
 }
 
 static void *home_telemetry_thread_cb(void *arg)
@@ -3369,39 +3283,7 @@ static void storage_expand_finish_pending_startup(void)
 
 static int read_iface_ip(const char *iface, char *buf, size_t len)
 {
-    struct ifaddrs *ifaddr = NULL;
-    struct ifaddrs *ifa;
-    int rc = -1;
-
-    if(!iface || !buf || len == 0) {
-        return -1;
-    }
-
-    if(getifaddrs(&ifaddr) != 0) {
-        snprintf(buf, len, "--");
-        return -1;
-    }
-
-    for(ifa = ifaddr; ifa; ifa = ifa->ifa_next) {
-        struct sockaddr_in *sin;
-
-        if(!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET ||
-           strcmp(ifa->ifa_name, iface) != 0) {
-            continue;
-        }
-
-        sin = (struct sockaddr_in *)ifa->ifa_addr;
-        if(inet_ntop(AF_INET, &sin->sin_addr, buf, len)) {
-            rc = 0;
-            break;
-        }
-    }
-    freeifaddrs(ifaddr);
-
-    if(rc != 0) {
-        snprintf(buf, len, "--");
-    }
-    return rc;
+    return ui_read_iface_ip(iface,buf,len);
 }
 
 static void read_iface_state(const char *iface, char *buf, size_t len,
@@ -4788,6 +4670,7 @@ static page_id_t nav_fallback_parent(page_id_t page)
     case PAGE_APP_STARTUP:
     case PAGE_SYSTEM:
     case PAGE_STORAGE_EXPAND:
+    case PAGE_BACKUP:
     case PAGE_ABOUT:
         return PAGE_SETTINGS;
     default:
@@ -6362,9 +6245,16 @@ static void status_bar_update(lv_timer_t *timer)
     int saved_theme = ui_theme_render_begin(status_preview_theme);
     ui_network_sync_default_route("status-bar");
 
-    wifi_present = path_exists("/sys/class/net/" NET_WIFI_IFACE);
-    wifi_has_ip = read_iface_ip(NET_WIFI_IFACE, ip, sizeof(ip)) == 0;
-    status_set_wifi_visible(wifi_has_ip);
+    char active_iface[64];
+    wifi_has_ip = ui_network_active_ipv4(active_iface,sizeof(active_iface),ip,sizeof(ip)) == 0;
+    status_network_ethernet = wifi_has_ip && !strcmp(active_iface,NET_ETH_IFACE);
+    wifi_present = wifi_has_ip;
+    if(status_wifi_label) {
+        if(status_network_ethernet)lv_obj_add_flag(status_wifi_label,LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_remove_flag(status_wifi_label,LV_OBJ_FLAG_HIDDEN);
+    }
+    if(status_wifi_item_obj)lv_obj_invalidate(status_wifi_item_obj);
+    status_set_wifi_visible(wifi_has_ip && (status_network_ethernet || !strcmp(active_iface,NET_WIFI_IFACE)));
     status_set_label_color(status_wifi_label,
                            status_wifi_color(wifi_present, wifi_has_ip));
 
@@ -6509,6 +6399,7 @@ static void create_status_bar(lv_obj_t *scr)
     status_wifi_item_obj = status_icon_image_item(status_group_obj, STATUS_WIFI_ICON,
                                                   0x8B949E, (20 * 256) / 96,
                                                   &status_wifi_label);
+    lv_obj_add_event_cb(status_wifi_item_obj,status_ethernet_draw,LV_EVENT_DRAW_MAIN,NULL);
     status_icon_image_item(status_group_obj, STATUS_BLUETOOTH_ICON,
                            0x8B949E, LV_SCALE_NONE, &status_ble_label);
     status_battery_item(status_group_obj);
@@ -6889,10 +6780,8 @@ static void home_summary_refresh(void)
         return;
     }
 
-    if(read_iface_ip(NET_ETH_IFACE, ip, sizeof(ip)) != 0 &&
-       read_iface_ip(NET_WIFI_IFACE, ip, sizeof(ip)) != 0) {
-        snprintf(ip, sizeof(ip), "--");
-    }
+    char active_iface[64];
+    ui_network_active_ipv4(active_iface,sizeof(active_iface),ip,sizeof(ip));
 
     if(battery_available) {
         battery_width = home_summary_battery_track_width * battery_soc / 100;
@@ -13566,6 +13455,7 @@ static void cleanup_page_state(void)
     ui_xiaozhi_cleanup();
     ui_picoclaw_cleanup();
     ui_home_assistant_cleanup();
+    ui_backup_cleanup();
     ui_rtsp_cleanup();
     ui_video_player_cleanup();
     ui_ble_cleanup();
@@ -13840,7 +13730,7 @@ static void create_system_page(lv_obj_t *scr)
         v4_capacity(storage, (uint64_t)vfs.f_blocks * vfs.f_frsize / 1024, (uint64_t)vfs.f_bavail * vfs.f_frsize / 1024);
     else v4_capacity(storage, 0, 0);
     int y = ui_is_landscape() ? 230 : 452;
-    lv_obj_t *sys = v4_card(body, 24, y, w, 294, "System information");
+    lv_obj_t *sys = v4_card(body, 24, y, w, ui_is_landscape() ? 352 : 294, "System information");
     lv_obj_t *hw = v4_card(body, ui_is_landscape() ? w + 40 : 24, ui_is_landscape() ? y : y + 310, w, 352, "Device interfaces");
     read_kernel_release(kernel, sizeof(kernel)); read_cpu_summary(cpu, sizeof(cpu));
     v4_value(sys, 44, "Board", "T-Display K230"); v4_value(sys, 114, "Kernel", kernel); v4_value(sys, 184, "CPU", cpu);
@@ -14791,6 +14681,9 @@ static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
     case PAGE_WEATHER:
         ui_weather_create(scr);
         break;
+    case PAGE_BACKUP:
+        ui_backup_create(scr);
+        break;
     case PAGE_SYSTEM:
         create_system_page(scr);
         break;
@@ -15032,6 +14925,9 @@ static void page_smoke_test_timer_cb(lv_timer_t *timer)
 static void layout_v4_test_navigation(lv_timer_t *timer)
 {
     ui_online_music_test_tick();
+    ui_hardware_test_tick();
+    ui_input_test_tick();
+    ui_backup_test_tick();
     (void)timer;
     FILE *fp = fopen("/tmp/k230_layout_v4_command", "r");
     if(!fp) return;
@@ -15041,7 +14937,7 @@ static void layout_v4_test_navigation(lv_timer_t *timer)
     static const page_id_t pages[] = {PAGE_WIFI, PAGE_RTSP, PAGE_ABOUT, PAGE_DISPLAY,
         PAGE_BATTERY, PAGE_SYSTEM, PAGE_BLE, PAGE_ETHERNET, PAGE_SENSORS,
         PAGE_WEATHER, PAGE_NOTIFICATION_SETTINGS, PAGE_AUDIO_SETTINGS,
-        PAGE_HOME, PAGE_SETTINGS, PAGE_HOME_ASSISTANT, PAGE_ONLINE_MUSIC};
+        PAGE_HOME, PAGE_SETTINGS, PAGE_HOME_ASSISTANT, PAGE_ONLINE_MUSIC, PAGE_MUSIC, PAGE_BACKUP};
     if(n < 2 || index < 0 || index >= (int)(sizeof(pages)/sizeof(pages[0]))) return;
     if(n >= 5 && language >= 0 && language < 3) {
         static const char *languages[] = {"zh", "en", "ja"};

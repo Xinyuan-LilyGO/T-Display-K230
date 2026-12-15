@@ -92,7 +92,7 @@ typedef struct {
     uint64_t snapshot_version;
 } ha_client_request_result_t;
 typedef struct {
-    const char *config_path; /* NULL: /root/.config/k230_phone_ui/home_assistant.json */
+    const char *config_path; /* NULL: /root/app-data/home_assistant.json */
     unsigned refresh_interval_seconds; /* 0: 15; allowed 1..3600 */
     unsigned timeout_seconds; /* 0: 10; allowed 1..120 */
 } ha_client_options_t;

@@ -241,6 +241,8 @@ set(K230_PHONE_UI_SOURCES
     ui_i2c_scan.c
     ui_i2s_test.c
     ui_settings.c
+    app_backup.c
+    ui_backup.c
     ui_language.c
     ui_time_settings.c
     ui_terminal.c
