@@ -37,6 +37,10 @@ int om_copy_cover(void *pixels, unsigned revision);
 /* Nonblocking cache lookup for the current account; copies decoded pixels only.
  * No HTTP, decoder, file I/O or request-generation changes on the UI thread. */
 int om_copy_cached_cover(const char *id, void *pixels);
+#if K230_PAGE_SMOKE_TEST
+/* Opt-in fullswitch trace: event names, indices and monotonic time only. */
+void om_cover_test_trace(const char *event, int value);
+#endif
 /* Early executable entry point: private inherited stdin, never command-line auth. */
 int om_stream_worker(void);
 #endif

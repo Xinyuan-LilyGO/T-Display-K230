@@ -52,7 +52,11 @@ static int cover_valid;
  * Bounded to 12.5 MiB of decoded RGB565 data; process-local, never on disk. */
 #define COVER_CACHE_COUNT 64
 #ifndef OM_COVER_TRACE
+#if K230_PAGE_SMOKE_TEST
+#define OM_COVER_TRACE(event) om_cover_test_trace(event,-1)
+#else
 #define OM_COVER_TRACE(event) ((void)0)
+#endif
 #endif
 static struct {
     unsigned char account[SHA256_DIGEST_LENGTH];
@@ -86,6 +90,16 @@ static void clear_cover_cache(void) {
     memset(cover_cache,0,sizeof(cover_cache));cover_cache_clock=0;cover_valid=0;
 }
 static unsigned long long now_ms(void) {struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (unsigned long long)t.tv_sec*1000+t.tv_nsec/1000000;}
+#if K230_PAGE_SMOKE_TEST
+void om_cover_test_trace(const char *event,int value) {
+    if(!getenv("K230_MUSIC_COVER_TRACE"))return;
+    static pthread_mutex_t trace_lock=PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&trace_lock);
+    FILE *f=fopen("/tmp/k230-music-cover-trace.jsonl","a");
+    if(f){fprintf(f,"{\"pid\":%d,\"mono_ms\":%llu,\"event\":\"%s\",\"value\":%d}\n",(int)getpid(),now_ms(),event,value);fclose(f);}
+    pthread_mutex_unlock(&trace_lock);
+}
+#endif
 static int write_all(int fd,const void *p,size_t n) {const char *s=p;while(n){ssize_t k=write(fd,s,n);if(k<0&&errno==EINTR)continue;if(k<=0)return 0;s+=k;n-=k;}return 1;}
 static int read_all(int fd,void *p,size_t n) {char *s=p;while(n){ssize_t k=read(fd,s,n);if(k<0&&errno==EINTR)continue;if(k<=0)return 0;s+=k;n-=k;}return 1;}
 static int save_private(const char *path,const void *p,size_t n) {
