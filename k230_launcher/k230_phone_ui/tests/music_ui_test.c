@@ -88,15 +88,24 @@ int main(void){lv_init();ui_theme_init();ui_fonts_init();lv_display_t *d=lv_disp
  const char *long_name="a-very-long-file-name-that-must-stay-on-one-line-and-scroll-inside-its-own-width-without-covering-the-duration-or-transport-controls-abcdefghijklmnopqrstuvwxyz-0123456789.mp3";
  const char *short_artist="Short Artist";
  const char *short_album="Short Album";
- const char *long_artist="An exceptionally long artist name that must remain on one line inside its own bounded scrolling region";
- const char *long_album="An exceptionally long album name that must remain on one line beside the duration and controls";
+ const char *long_artist="An exceptionally long artist name that must remain on one line inside its own bounded scrolling region across portrait and landscape views with featured collaborators and credits";
+ const char *long_album="An exceptionally long album name that must remain on one line beside the duration and controls across portrait and landscape views with deluxe edition notes";
  char short_meta[MS_TEXT*2+8],long_meta[MS_TEXT*2+8];
  snprintf(short_meta,sizeof(short_meta),"%s · %s",short_artist,short_album);
  snprintf(long_meta,sizeof(long_meta),"%s · %s",long_artist,long_album);
  for(int theme=0;theme<UI_THEME_BUILTIN_COUNT;theme++)for(int landscape=0;landscape<2;landscape++){
   test_w=landscape?1232:568;test_h=landscape?568:1232;lv_display_set_resolution(d,test_w,test_h);ui_theme_apply(theme);ui_online_music_cleanup();lv_obj_clean(screen);ui_online_music_create(screen);
-  mock.busy=mock.cover_busy=0;mock.action=OM_LIBRARY;strcpy(mock.result.items[0].cover,"grid-art");mock.result.items[1].cover[0]=0;snprintf(mock.result.items[1].title,sizeof(mock.result.items[1].title),"Second song");
+  mock.busy=mock.cover_busy=0;mock.action=OM_LIBRARY;strcpy(mock.result.items[0].cover,"grid-art");mock.result.items[1].cover[0]=0;snprintf(mock.result.items[0].title,sizeof(mock.result.items[0].title),"%s",long_album);snprintf(mock.result.items[0].artist,sizeof(mock.result.items[0].artist),"%s",long_artist);snprintf(mock.result.items[1].title,sizeof(mock.result.items[1].title),"%s",short_album);snprintf(mock.result.items[1].artist,sizeof(mock.result.items[1].artist),"%s",short_artist);
   page=LIBRARY;state=mock;render();tick(NULL);cover_done(1);assert(thumbnails[0].pixels&&!thumbnails[1].pixels);assert(lv_obj_has_flag(thumbnails[1].image,LV_OBJ_FLAG_HIDDEN));
+  lv_obj_t *card_album_label=find(root,long_album),*card_artist_label=find(root,long_artist),*card_album_clip=card_album_label?lv_obj_get_parent(card_album_label):NULL,*card_artist_clip=card_artist_label?lv_obj_get_parent(card_artist_label):NULL;
+  assert(card_album_label&&card_artist_label&&card_album_clip&&card_artist_clip);assert(lv_label_get_long_mode(card_album_label)==LV_LABEL_LONG_SCROLL);assert(lv_label_get_long_mode(card_artist_label)==LV_LABEL_LONG_SCROLL);assert(lv_obj_get_width(card_album_clip)==lv_obj_get_width(card_artist_clip));assert(!overlaps(card_album_clip,card_artist_label));assert(!overlaps(card_artist_clip,lv_obj_get_parent(thumbnails[0].image)));
+  lv_obj_t *card_short_album=find(root,short_album),*card_short_artist=find(root,short_artist);assert(card_short_album&&card_short_artist);assert(lv_label_get_long_mode(card_short_album)==LV_LABEL_LONG_CLIP);assert(lv_label_get_long_mode(card_short_artist)==LV_LABEL_LONG_CLIP);
+  if(theme==0)snapshot(landscape?"music-library-landscape-card.ppm":"music-library-portrait-card.ppm");
+  page=SEARCH;mock.action=OM_SEARCH;state=mock;render();lv_obj_update_layout(root);
+  lv_obj_t *list_album_label=find(root,long_album),*list_artist_label=find(root,long_artist),*list_album_clip=list_album_label?lv_obj_get_parent(list_album_label):NULL,*list_artist_clip=list_artist_label?lv_obj_get_parent(list_artist_label):NULL;
+  assert(list_album_label&&list_artist_label&&list_album_clip&&list_artist_clip);assert(lv_label_get_long_mode(list_album_label)==LV_LABEL_LONG_SCROLL);assert(lv_label_get_long_mode(list_artist_label)==LV_LABEL_LONG_SCROLL);assert(lv_obj_get_width(list_album_clip)==lv_obj_get_width(list_artist_clip));assert(!overlaps(list_album_clip,list_artist_label));assert(!overlaps(list_artist_clip,list_album_label));
+  lv_obj_t *list_short_album=find(root,short_album),*list_short_artist=find(root,short_artist);assert(list_short_album&&list_short_artist);assert(lv_label_get_long_mode(list_short_album)==LV_LABEL_LONG_CLIP);assert(lv_label_get_long_mode(list_short_artist)==LV_LABEL_LONG_CLIP);
+  if(theme==0)snapshot(landscape?"music-library-landscape-list.ppm":"music-library-portrait-list.ppm");
   page=PLAYER;snprintf(mock.current.title,sizeof(mock.current.title),"%s",short_name);snprintf(mock.current.artist,sizeof(mock.current.artist),"%s",short_artist);snprintf(mock.current.album,sizeof(mock.current.album),"%s",short_album);snprintf(mock.current.id,sizeof(mock.current.id),"short-track-%d",landscape);state=mock;render();lv_obj_update_layout(root);
   int content_w=test_w-64;
   assert(playback_title_label&&playback_title_clip);
@@ -143,7 +152,7 @@ int main(void){lv_init();ui_theme_init();ui_fonts_init();lv_display_t *d=lv_disp
   for(int i=0;i<3;i++)assert(lv_obj_get_width(tools[i])==lv_obj_get_height(tools[i])&&lv_obj_get_style_radius(tools[i],0)==LV_RADIUS_CIRCLE);
   for(int i=0;i<3;i++){lv_obj_send_event(mode_button,LV_EVENT_CLICKED,NULL);assert(state.mode==mock.mode);}
   lv_obj_send_event(tools[2],LV_EVENT_CLICKED,NULL);assert(playback_panel==2&&find(root,"曲目信息"));click("关闭");
-  lv_obj_send_event(tools[1],LV_EVENT_CLICKED,NULL);assert(playback_panel==1&&find(root,"Second song"));click("Second song");tick(NULL);assert(mock.index==1);om_select(0);mock.state=OM_PAUSED;tick(NULL);
+  lv_obj_send_event(tools[1],LV_EVENT_CLICKED,NULL);assert(playback_panel==1&&find(root,short_album));click(short_album);tick(NULL);assert(mock.index==1);om_select(0);mock.state=OM_PAUSED;tick(NULL);
   snprintf(mock.result.items[1].title,sizeof(mock.result.items[1].title),"%s",short_name);snprintf(mock.result.items[1].artist,sizeof(mock.result.items[1].artist),"%s",short_artist);snprintf(mock.result.items[1].album,sizeof(mock.result.items[1].album),"%s",short_album);om_select(1);mock.state=OM_PAUSED;state=mock;page=PLAYER;render();lv_obj_update_layout(root);
   assert(playback_title_label&&lv_label_get_long_mode(playback_title_label)==LV_LABEL_LONG_CLIP);
   assert(playback_meta_label&&lv_label_get_long_mode(playback_meta_label)==LV_LABEL_LONG_CLIP);

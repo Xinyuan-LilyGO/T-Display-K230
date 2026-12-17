@@ -313,12 +313,12 @@ static void render(void){if(!root)return;lv_obj_clean(root);clear_thumbnails();b
                 lv_obj_t *frame=panel(tile,(card-size)/2,10,size,size);lv_obj_clear_flag(frame,LV_OBJ_FLAG_CLICKABLE);
                 album_thumb *t=&thumbnails[i];t->placeholder=text(frame,LV_SYMBOL_AUDIO,0,(size-30)/2,size,30,ACCENT);lv_obj_set_style_text_align(t->placeholder,LV_TEXT_ALIGN_CENTER,0);
                 t->image=lv_image_create(frame);lv_obj_center(t->image);lv_obj_add_flag(t->image,LV_OBJ_FLAG_HIDDEN);lv_obj_clear_flag(t->image,LV_OBJ_FLAG_CLICKABLE);lv_image_set_scale(t->image,size*256/THUMB_SIZE);
-                thumbnail_count=i+1;text(tile,r->items[i].title,14,tile_h-104,card-28,24,INK);text(tile,r->items[i].artist,14,tile_h-58,card-28,18,MUTED);}
+                thumbnail_count=i+1;single_line_label(tile,r->items[i].title,14,tile_h-104,card-28,24,INK);single_line_label(tile,r->items[i].artist,14,tile_h-58,card-28,18,MUTED);}
             y+=rows*(tile_h+20);
         }else {int x=page==ALBUM&&landscape?310:0,rw=content_w-x;
             int row_h=86;if(page==ALBUM&&!landscape&&r->count>0){int fill=(h-top-mini_h-y-32)/r->count-12;if(fill>row_h)row_h=fill;}
             for(int i=0;i<r->count;i++){ms_item *it=&r->items[i];lv_obj_t *b=panel(body,x,y,rw,row_h);lv_obj_add_flag(b,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(b,row,LV_EVENT_CLICKED,(void *)(intptr_t)i);
-                const char *kind=it->kind==MS_SONG?LV_SYMBOL_AUDIO:it->kind==MS_ARTIST?LV_SYMBOL_DIRECTORY:LV_SYMBOL_IMAGE;text(b,kind,14,24,36,24,ACCENT);text(b,it->title,62,12,rw-78,24,INK);text(b,it->artist[0]?it->artist:it->kind==MS_ARTIST?"Artist":"Album",62,49,rw-78,18,MUTED);y+=row_h+12;}
+                const char *kind=it->kind==MS_SONG?LV_SYMBOL_AUDIO:it->kind==MS_ARTIST?LV_SYMBOL_DIRECTORY:LV_SYMBOL_IMAGE;text(b,kind,14,24,36,24,ACCENT);single_line_label(b,it->title,62,12,rw-78,24,INK);single_line_label(b,it->artist[0]?it->artist:it->kind==MS_ARTIST?"Artist":"Album",62,49,rw-78,18,MUTED);y+=row_h+12;}
         }
         if(page==LIBRARY||page==SEARCH){button(body,"上一页",0,y+12,160,paginate,-60,0);button(body,"下一页",180,y+12,160,paginate,60,0);y+=96;}
         if(page==LIBRARY||page==SEARCH||page==ALBUM) character(body,content_w-230,y+12,220,110);
