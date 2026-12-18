@@ -1,0 +1,19 @@
+diff --git a/buildroot-overlay/board/canaan/k230-soc/distribution/distribution.sh b/buildroot-overlay/board/canaan/k230-soc/distribution/distribution.sh
+--- a/buildroot-overlay/board/canaan/k230-soc/distribution/distribution.sh
++++ b/buildroot-overlay/board/canaan/k230-soc/distribution/distribution.sh
+@@ -340,8 +340,13 @@ EOF
+             print_red "T-Display K230 keymap service is not enabled"
+             exit 1
+         fi
+-        if ! grep -qF 'shift keycode  16 = apostrophe' \
++        if ! grep -qF 'keycode        42 = AltGr' \
+             "${distr_rootfs}/etc/console-setup/t-display-k230.map"; then
+-            print_red "T-Display K230 Shift symbol layer is missing"
++            print_red "T-Display K230 physical Shift to AltGr mapping is missing"
++            exit 1
++        fi
++        if ! grep -qF 'altgr keycode  16 = apostrophe' \
++            "${distr_rootfs}/etc/console-setup/t-display-k230.map"; then
++            print_red "T-Display K230 yellow-symbol layer is missing"
+             exit 1
+         fi

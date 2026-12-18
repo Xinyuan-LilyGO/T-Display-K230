@@ -1,0 +1,19 @@
+diff --git a/buildroot-overlay/board/canaan/k230-soc/distribution/distribution.sh b/buildroot-overlay/board/canaan/k230-soc/distribution/distribution.sh
+--- a/buildroot-overlay/board/canaan/k230-soc/distribution/distribution.sh
++++ b/buildroot-overlay/board/canaan/k230-soc/distribution/distribution.sh
+@@ -342,6 +342,10 @@ EOF
+-        if ! find "${distr_rootfs}/usr/lib/riscv64-linux-gnu" \
+-            -maxdepth 1 -name 'libkeymap.so*' -print -quit | grep -q .; then
+-            print_red "libkeymap is missing from minimal CLI rootfs"
+-            exit 1
++        # Only require libkeymap when loadkeys has a DT_NEEDED entry for it.
++        if readelf -d "${target_dir}/usr/bin/loadkeys" 2>/dev/null \
++            | grep -q 'Shared library: \[libkeymap\.so'; then
++            if ! find "${distr_rootfs}/usr/lib/riscv64-linux-gnu" \
++                -maxdepth 1 -name 'libkeymap.so*' -print -quit | grep -q .; then
++                print_red "loadkeys requires libkeymap, but it is missing from minimal CLI rootfs"
++                exit 1
++            fi
+         fi
+         print_green "Verified minimal CLI rootfs payload"
+     fi
