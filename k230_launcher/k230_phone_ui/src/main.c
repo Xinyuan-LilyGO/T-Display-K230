@@ -852,6 +852,8 @@ static const char *page_name(page_id_t page)
         return "Bluetooth";
     case PAGE_NRF52840_DFU:
         return "nRF52840 DFU";
+    case PAGE_NRF9151_MTP_UPGRADE:
+        return "nRF9151/XDFU";
     case PAGE_ONLINE_MUSIC:
         return "Online Music";
     case PAGE_MUSIC:
