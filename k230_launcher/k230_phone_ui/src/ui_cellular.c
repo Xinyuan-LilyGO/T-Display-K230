@@ -4,6 +4,7 @@
 
 #include "ui_i18n.h"
 #include "ui_haptic.h"
+#include "ui_icons.h"
 #include "ui_input.h"
 #include "ui_nrf9151_manager.h"
 #include "ui_settings.h"
@@ -5432,6 +5433,12 @@ static void cellular_nrf_cloud_setup_event_cb(lv_event_t *event)
     ui_settings_open_nrf_cloud_setup();
 }
 
+static void cellular_nrf9151_upgrade_event_cb(lv_event_t *event)
+{
+    (void)event;
+    app_nav_to_page(PAGE_NRF9151_MTP_UPGRADE);
+}
+
 int ui_cellular_handle_back(void)
 {
     int handled = 0;
@@ -5553,6 +5560,58 @@ static lv_obj_t *cellular_nrf_cloud_card(lv_obj_t *parent, int x, int y,
     lv_obj_align(label, LV_ALIGN_RIGHT_MID, -42, 0);
     label = ui_label(card, LV_SYMBOL_RIGHT, &lv_font_montserrat_20, color);
     lv_obj_align(label, LV_ALIGN_RIGHT_MID, -18, 0);
+    return card;
+}
+
+static lv_obj_t *cellular_nrf9151_upgrade_card(lv_obj_t *parent, int x, int y,
+                                               int w, int h)
+{
+    const uint32_t color = 0x8B5CF6;
+    lv_obj_t *card = ui_panel(parent, x, y, w, h);
+    lv_obj_t *accent;
+    lv_obj_t *icon_box;
+    lv_obj_t *label;
+
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x151B22), 0);
+    lv_obj_set_style_radius(card, 12, 0);
+    lv_obj_set_style_border_color(card, lv_color_hex(0x25303A), 0);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(card, cellular_nrf9151_upgrade_event_cb,
+                        LV_EVENT_CLICKED, NULL);
+
+    accent = lv_obj_create(card);
+    lv_obj_set_size(accent, 5, h - 28);
+    lv_obj_set_style_bg_color(accent, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_opa(accent, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(accent, 0, 0);
+    lv_obj_set_style_radius(accent, 4, 0);
+    lv_obj_clear_flag(accent, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align(accent, LV_ALIGN_LEFT_MID, 0, 0);
+
+    icon_box = lv_obj_create(card);
+    lv_obj_set_size(icon_box, 54, 54);
+    lv_obj_set_style_bg_opa(icon_box, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(icon_box, 0, 0);
+    lv_obj_clear_flag(icon_box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align(icon_box, LV_ALIGN_RIGHT_MID, -14, 0);
+    ui_style_icon_box_for_page(icon_box, PAGE_NRF9151_MTP_UPGRADE);
+    ui_create_page_icon(icon_box, PAGE_NRF9151_MTP_UPGRADE, "XDFU",
+                        &lv_font_montserrat_24, color, 46);
+    ui_make_click_forwarder(icon_box);
+
+    label = ui_label(card, "nRF9151 update", &lv_font_montserrat_20,
+                     0xF2F5F8);
+    lv_obj_set_width(label, w - 118);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    lv_obj_align(label, LV_ALIGN_TOP_LEFT, 24, 16);
+
+    label = ui_label(card, "MTP package validation and XDFU", &lv_font_montserrat_14,
+                     0x9AA4AF);
+    lv_obj_set_width(label, w - 118);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_line_space(label, 2, 0);
+    lv_obj_align(label, LV_ALIGN_TOP_LEFT, 24, 50);
     return card;
 }
 
@@ -5706,6 +5765,8 @@ void ui_cellular_create(lv_obj_t *scr)
                       content_y + (card_h + gap) * 3;
     int card_y_cloud = landscape ? content_y + (card_h + gap) * 2 :
                        content_y + (card_h + gap) * 4;
+    int card_y_upgrade = landscape ? content_y + (card_h + gap) * 2 :
+                         content_y + (card_h + gap) * 5;
     int left_w = wide_layout ? (panel_w * 46) / 100 : panel_w;
     int right_w = wide_layout ? panel_w - left_w - gap : panel_w;
     int right_x = wide_layout ? margin + left_w + gap : margin;
@@ -5786,6 +5847,9 @@ void ui_cellular_create(lv_obj_t *scr)
                        CELLULAR_PAGE_MQTT);
     cellular_nrf_cloud_card(cellular_root_page, card_x0, card_y_cloud,
                             card_w, card_h);
+    cellular_nrf9151_upgrade_card(cellular_root_page,
+                                  landscape ? card_x1 : card_x0,
+                                  card_y_upgrade, card_w, card_h);
 
     cellular_modem_page = cellular_page_create(body, 1);
     lv_obj_add_flag(cellular_modem_page, LV_OBJ_FLAG_HIDDEN);

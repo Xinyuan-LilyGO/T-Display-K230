@@ -101,7 +101,7 @@ PicoClaw 的模型 profile 可以在设备上通过 SSH 快速写入，避免在
 - `buildroot-overlay/package/k230_phone_ui`
 - 在 `k230_canmv_t_display_rm69a10_defconfig` 中启用 `BR2_PACKAGE_K230_PHONE_UI=y`
 - `S99zz_k230_phone_ui` 自启动服务
-- 默认媒体目录：`/root/music`、`/root/nes`、`/root/gameboy`、`/root/videos`、`/root/photos`、`/root/screenshots`、`/root/recordings`、`/root/lorawan`、`/root/meshtastic`、`/root/notification`、`/root/nrf52840/firmware`
+- 默认媒体目录：`/root/music`、`/root/nes`、`/root/gameboy`、`/root/videos`、`/root/photos`、`/root/screenshots`、`/root/recordings`、`/root/lorawan`、`/root/meshtastic`、`/root/notification`、`/root/nrf52840/firmware`、`/root/nrf9151/firmware`
 - 可选打包媒体：将 `resources/videos` 同步到镜像内 `/root/videos`
 - 可选打包媒体：将 `resources/music` 同步到镜像内 `/root/music`
 - 可选打包通知音效：将 `resources/notification` 同步到镜像内 `/root/notification`
@@ -157,6 +157,7 @@ Launcher 会使用设备上的这些目录：
 /root/meshtastic           Meshtastic 频道、profile 和缓存文件
 /root/notification         通知音效文件
 /root/nrf52840/firmware    nRF52840 DFU 升级包，通常命名为 firmware.zip
+/root/nrf9151/firmware     通过 MTP 复制的 nRF9151 application XDFU manifest 和镜像
 /root/maps                 用户自行复制的离线地图瓦片
 ```
 

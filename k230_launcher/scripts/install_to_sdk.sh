@@ -103,7 +103,8 @@ mkdir -p "$ROOTFS_DIR/root/music" "$ROOTFS_DIR/root/nes" \
     "$ROOTFS_DIR/root/photos" "$ROOTFS_DIR/root/screenshots" "$ROOTFS_DIR/root/qrcode" \
     "$ROOTFS_DIR/root/recordings" "$ROOTFS_DIR/root/lorawan" \
     "$ROOTFS_DIR/root/meshtastic" "$ROOTFS_DIR/root/notification" \
-    "$ROOTFS_DIR/root/nrf52840/firmware" "$ROOTFS_DIR/root/picoclaw/bin" \
+    "$ROOTFS_DIR/root/nrf52840/firmware" "$ROOTFS_DIR/root/nrf9151/firmware" \
+    "$ROOTFS_DIR/root/picoclaw/bin" \
     "$ROOTFS_DIR/root/picoclaw/workspace"
 
 # Map tiles are runtime data. Keep them out of generated images so users can

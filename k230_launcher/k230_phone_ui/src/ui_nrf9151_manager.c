@@ -1,4 +1,5 @@
 #include "ui_nrf9151_manager.h"
+#include "ui_nrf9151_version_parser.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -120,6 +121,7 @@ static k230_nrf9151_mqtt_session_t nrf9151_mqtt_session = {
     .lock_fd = -1,
 };
 static k230_nrf9151_status_monitor_t nrf9151_status_monitor;
+static int nrf9151_xdfu_exclusive;
 static uint64_t nrf9151_gnss_last_request_us;
 static int nrf9151_lte_user_enabled = 1;
 static struct gpiod_chip *nrf9151_gpio_chip;
@@ -573,6 +575,8 @@ void k230_nrf9151_status_init(k230_nrf9151_status_t *status)
     snprintf(status->firmware, sizeof(status->firmware), "%s", "--");
     snprintf(status->application_version, sizeof(status->application_version),
              "%s", "--");
+    snprintf(status->application_version_source,
+             sizeof(status->application_version_source), "%s", "unknown");
     snprintf(status->sim_status, sizeof(status->sim_status), "%s", "--");
     snprintf(status->operator_name, sizeof(status->operator_name), "%s", "--");
     snprintf(status->ip, sizeof(status->ip), "%s", "--");
@@ -702,6 +706,8 @@ int k230_nrf9151_write_status(const k230_nrf9151_status_t *status)
     nrf9151_manager_status_write_key(fp, "firmware", copy.firmware);
     nrf9151_manager_status_write_key(fp, "application_version",
                                      copy.application_version);
+    nrf9151_manager_status_write_key(fp, "application_version_source",
+                                     copy.application_version_source);
     nrf9151_manager_status_write_key(fp, "sim_status", copy.sim_status);
     nrf9151_manager_status_write_key(fp, "operator", copy.operator_name);
     nrf9151_manager_status_write_key(fp, "ip", copy.ip);
@@ -884,6 +890,10 @@ int k230_nrf9151_read_status(k230_nrf9151_status_t *status,
             nrf9151_manager_status_set_string(
                 status->application_version,
                 sizeof(status->application_version), eq);
+        } else if(strcmp(line, "application_version_source") == 0) {
+            nrf9151_manager_status_set_string(
+                status->application_version_source,
+                sizeof(status->application_version_source), eq);
         } else if(strcmp(line, "sim_status") == 0) {
             nrf9151_manager_status_set_string(status->sim_status,
                                               sizeof(status->sim_status), eq);
@@ -2082,20 +2092,56 @@ static void nrf9151_manager_update_lte_from_response(
        nrf9151_manager_line_containing(resp, "mfw_", line, sizeof(line)) == 0) {
         snprintf(status->firmware, sizeof(status->firmware), "%s", line);
     }
-    if(strcmp(cmd, "AT#XSMVER") == 0 && rc == 0 &&
-       nrf9151_manager_line_containing(resp, "#XSMVER:", line,
-                                       sizeof(line)) == 0) {
-        const char *start = strchr(line, '"');
+    if(strcmp(cmd, "AT#XDFUSTATUS") == 0 && has_response) {
+        k230_nrf9151_version_result_t result;
 
-        if(start) {
-            const char *end = strchr(++start, '"');
-
-            if(end && end > start) {
-                snprintf(status->application_version,
-                         sizeof(status->application_version), "%.*s",
-                         (int)(end - start), start);
-            }
+        if(k230_nrf9151_parse_application_version(resp, NULL, &result) == 0) {
+            snprintf(status->application_version,
+                     sizeof(status->application_version), "%s",
+                     result.version);
+            snprintf(status->application_version_source,
+                     sizeof(status->application_version_source), "%s",
+                     result.source_text);
+            nrf9151_manager_debug_log(
+                "application version source=%s value=%s",
+                result.source_text, result.version);
+        } else {
+            snprintf(status->application_version_source,
+                     sizeof(status->application_version_source), "%s",
+                     result.source_text);
+            nrf9151_manager_debug_log(
+                "application version parse error source=%s error=%s",
+                result.source_text, result.error);
         }
+    }
+    if(strcmp(cmd, "AT#XSMVER") == 0 && has_response &&
+       (!status->application_version[0] ||
+        strcmp(status->application_version, "--") == 0)) {
+        k230_nrf9151_version_result_t result;
+
+        if(k230_nrf9151_parse_application_version(NULL, resp, &result) == 0) {
+            snprintf(status->application_version,
+                     sizeof(status->application_version), "%s",
+                     result.version);
+            snprintf(status->application_version_source,
+                     sizeof(status->application_version_source), "%s",
+                     result.source_text);
+            nrf9151_manager_debug_log(
+                "application version fallback source=%s value=%s",
+                result.source_text, result.version);
+        } else {
+            snprintf(status->application_version_source,
+                     sizeof(status->application_version_source), "%s",
+                     result.source_text);
+            nrf9151_manager_debug_log(
+                "application version fallback error source=%s error=%s",
+                result.source_text, result.error);
+        }
+    } else if(strcmp(cmd, "AT#XSMVER") == 0 && has_response) {
+        nrf9151_manager_debug_log(
+            "application version XSMVER ignored because source=%s",
+            status->application_version_source[0] ?
+            status->application_version_source : "unknown");
     }
     if(nrf9151_manager_line_containing(resp, "%XSIM:", line,
                                        sizeof(line)) == 0) {
@@ -2200,7 +2246,7 @@ static void nrf9151_manager_update_lte_from_response(
                      "Ping OK");
         }
     }
-    if(rc != 0) {
+    if(rc != 0 && strcmp(cmd, "AT#XDFUSTATUS") != 0) {
         snprintf(status->last_error, sizeof(status->last_error), "%s failed",
                  cmd);
     }
@@ -2375,6 +2421,7 @@ static int nrf9151_manager_run_lte_check_common(
         "AT+CMEE=1",
         "AT+CGSN",
         "AT+CGMR",
+        "AT#XDFUSTATUS",
         "AT#XSMVER",
         "AT+CFUN=1",
         "AT%XSIM=1",
@@ -2467,6 +2514,10 @@ static int nrf9151_manager_run_lte_check_common(
     snprintf(local.ip, sizeof(local.ip), "%s", "--");
     snprintf(local.apn, sizeof(local.apn), "%s", "--");
     snprintf(local.signal_text, sizeof(local.signal_text), "%s", "--");
+    snprintf(local.application_version, sizeof(local.application_version),
+             "%s", "--");
+    snprintf(local.application_version_source,
+             sizeof(local.application_version_source), "%s", "unknown");
     snprintf(local.lte_status, sizeof(local.lte_status), "%s",
              include_ping ? "Checking" : "Refreshing");
     snprintf(local.last_error, sizeof(local.last_error), "%s", "-");
@@ -2499,7 +2550,7 @@ static int nrf9151_manager_run_lte_check_common(
             }
             return -2;
         }
-        if(rc != 0) {
+        if(rc != 0 && strcmp(cmds[i], "AT#XDFUSTATUS") != 0) {
             failures++;
         }
         local.epoch = time(NULL);
@@ -2762,6 +2813,11 @@ int k230_nrf9151_status_monitor_start(void)
     pthread_t thread;
 
     pthread_mutex_lock(&nrf9151_manager_lock);
+    if(nrf9151_xdfu_exclusive) {
+        pthread_mutex_unlock(&nrf9151_manager_lock);
+        errno = EBUSY;
+        return -1;
+    }
     if(nrf9151_status_monitor.started) {
         pthread_mutex_unlock(&nrf9151_manager_lock);
         return 0;
@@ -2769,6 +2825,11 @@ int k230_nrf9151_status_monitor_start(void)
     pthread_mutex_unlock(&nrf9151_manager_lock);
     nrf9151_manager_seed_status_monitor_cache();
     pthread_mutex_lock(&nrf9151_manager_lock);
+    if(nrf9151_xdfu_exclusive) {
+        pthread_mutex_unlock(&nrf9151_manager_lock);
+        errno = EBUSY;
+        return -1;
+    }
     if(nrf9151_status_monitor.started) {
         pthread_mutex_unlock(&nrf9151_manager_lock);
         return 0;
@@ -2819,6 +2880,19 @@ int k230_nrf9151_status_monitor_active(void)
     active = nrf9151_status_monitor.started;
     pthread_mutex_unlock(&nrf9151_manager_lock);
     return active;
+}
+
+void k230_nrf9151_xdfu_exclusive_set(int enabled)
+{
+    pthread_mutex_lock(&nrf9151_manager_lock);
+    nrf9151_xdfu_exclusive = enabled ? 1 : 0;
+    if(nrf9151_xdfu_exclusive) {
+        nrf9151_status_monitor.stop = 1;
+        nrf9151_status_monitor.request = 0;
+        nrf9151_gnss_monitor.stop = 1;
+    }
+    pthread_mutex_unlock(&nrf9151_manager_lock);
+    nrf9151_manager_debug_log("XDFU exclusive=%d", enabled ? 1 : 0);
 }
 
 static void nrf9151_manager_wait_for_lte_bootstrap(void)
@@ -3574,6 +3648,20 @@ static int nrf9151_manager_start_gnss_locked(int fd, int background)
     }
     nrf9151_manager_debug_log("GNSS capability AT+CGMR rc=%d resp=%s", rc,
                               resp);
+    rc = nrf9151_manager_exchange(fd, "AT#XDFUSTATUS", resp, sizeof(resp),
+                                  K230_NRF9151_CMD_TIMEOUT_US, NULL, NULL);
+    nrf9151_manager_trim_text(resp);
+    nrf9151_manager_update_lte_from_response(
+        &status, "AT#XDFUSTATUS", resp, rc);
+    nrf9151_manager_debug_log(
+        "GNSS capability AT#XDFUSTATUS rc=%d resp=%s", rc, resp);
+    rc = nrf9151_manager_exchange(fd, "AT#XSMVER", resp, sizeof(resp),
+                                  K230_NRF9151_CMD_TIMEOUT_US, NULL, NULL);
+    nrf9151_manager_trim_text(resp);
+    nrf9151_manager_update_lte_from_response(
+        &status, "AT#XSMVER", resp, rc);
+    nrf9151_manager_debug_log("GNSS capability AT#XSMVER rc=%d resp=%s", rc,
+                              resp);
     rc = nrf9151_manager_exchange(fd, "AT+CFUN=?", resp, sizeof(resp),
                                   K230_NRF9151_CMD_TIMEOUT_US, NULL, NULL);
     if(nrf9151_manager_line_containing(resp, "+CFUN:", line, sizeof(line)) == 0) {
@@ -4116,8 +4204,20 @@ int k230_nrf9151_start_gnss_monitor_for(const char *owner)
                       K230_NRF9151_GNSS_OWNER_ADSB |
              K230_NRF9151_GNSS_OWNER_STATUS_SHADE)) != 0U;
 
+    pthread_mutex_lock(&nrf9151_manager_lock);
+    if(nrf9151_xdfu_exclusive) {
+        pthread_mutex_unlock(&nrf9151_manager_lock);
+        errno = EBUSY;
+        return -1;
+    }
+    pthread_mutex_unlock(&nrf9151_manager_lock);
     (void)k230_nrf9151_status_monitor_start();
     pthread_mutex_lock(&nrf9151_manager_lock);
+    if(nrf9151_xdfu_exclusive) {
+        pthread_mutex_unlock(&nrf9151_manager_lock);
+        errno = EBUSY;
+        return -1;
+    }
     already_owned = (nrf9151_gnss_monitor.owners & owner_bit) != 0U;
     nrf9151_gnss_monitor.owners |= owner_bit;
     if(nrf9151_gnss_monitor.active) {

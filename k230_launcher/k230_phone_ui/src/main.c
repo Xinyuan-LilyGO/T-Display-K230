@@ -262,6 +262,7 @@
 #include "ui_nes.h"
 #include "ui_gameboy.h"
 #include "ui_nrf52840_dfu.h"
+#include "ui_nrf9151_mtp_upgrade.h"
 #include "ui_picoclaw.h"
 #include "ui_home_assistant.h"
 #include "ui_qr_scanner.h"
@@ -4648,6 +4649,7 @@ static page_id_t nav_fallback_parent(page_id_t page)
     case PAGE_ETHERNET:
     case PAGE_BLE:
     case PAGE_CELLULAR:
+    case PAGE_NRF9151_MTP_UPGRADE:
     case PAGE_USB_MODEM:
     case PAGE_DISPLAY:
     case PAGE_LANGUAGE:
@@ -13460,6 +13462,7 @@ static void cleanup_page_state(void)
     ui_video_player_cleanup();
     ui_ble_cleanup();
     ui_nrf52840_dfu_cleanup();
+    ui_nrf9151_mtp_upgrade_cleanup();
     ui_cellular_cleanup();
     ui_usb_modem_cleanup();
     ui_terminal_cleanup();
@@ -14632,6 +14635,9 @@ static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
         break;
     case PAGE_NRF52840_DFU:
         ui_nrf52840_dfu_create(scr);
+        break;
+    case PAGE_NRF9151_MTP_UPGRADE:
+        ui_nrf9151_mtp_upgrade_create(scr);
         break;
     case PAGE_ONLINE_MUSIC:
         ui_online_music_create(scr);

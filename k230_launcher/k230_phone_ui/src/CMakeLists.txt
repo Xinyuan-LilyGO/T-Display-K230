@@ -65,6 +65,9 @@ message(STATUS "k230_phone_ui version: ${K230_PHONE_UI_VERSION} (${K230_PHONE_UI
 
 option(K230_ENABLE_DEV_APPS "Install unreleased engineering apps such as WiFi iperf, LoRa FLRC, and Halow" OFF)
 option(K230_INSTALL_DEBUG_PROBES "Install low-level display/debug probe utilities" OFF)
+option(K230_BUILD_XDFU_HOST_TEST "Build the nRF9151 XDFU simulation test" OFF)
+option(K230_BUILD_DUAL_CHANNEL_HOST_TEST
+       "Build the dual-channel updater host contract fixture" OFF)
 
 set(RADIOLIB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/RadioLib/src)
 set(NOFRENDO_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nofrendo/src)
@@ -233,6 +236,7 @@ set(K230_PHONE_UI_SOURCES
     ui_power_manager.c
     ui_nrf52840_manager.c
     ui_nrf9151_manager.c
+    ui_nrf9151_version_parser.c
     ui_multitouch.c
     ui_hardware.c
     ui_haptic.c
@@ -252,6 +256,9 @@ set(K230_PHONE_UI_SOURCES
     ui_halow.c
     ui_ble.c
     ui_nrf52840_dfu.c
+    ui_nrf9151_mtp_upgrade.cpp
+    k230_dual_channel_updater.cpp
+    k230_nrf9151_xdfu.cpp
     ui_cellular.c
     ui_usb_modem.c
     ui_ai_demo.c
@@ -322,6 +329,7 @@ add_executable(k230_halow_udp_stream halow_udp_stream.c)
 add_executable(k230_meshtastic_probe
     k230_meshtastic_probe.cpp
     ui_nrf9151_manager.c
+    ui_nrf9151_version_parser.c
     ${RADIOLIB_REQUIRED_SOURCES}
 )
 add_executable(k230_qr_scan
@@ -333,6 +341,34 @@ add_executable(k230_qr_scan
 )
 add_executable(k230_pcm_volume pcm_volume.c)
 add_executable(k230_nrf52840_dfu k230_nrf52840_dfu.cpp)
+add_executable(k230_nrf9151_xdfu
+    k230_nrf9151_xdfu_main.cpp
+    k230_nrf9151_xdfu.cpp
+    ui_nrf9151_manager.c
+    ui_nrf9151_version_parser.c
+    ui_prefs.c
+)
+if(K230_BUILD_XDFU_HOST_TEST)
+    add_executable(k230_nrf9151_xdfu_host_test
+        k230_nrf9151_xdfu.cpp
+        ../tests/nrf9151_xdfu_host_test.cpp
+    )
+    target_include_directories(k230_nrf9151_xdfu_host_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    target_link_libraries(k230_nrf9151_xdfu_host_test PRIVATE crypto)
+endif()
+if(K230_BUILD_DUAL_CHANNEL_HOST_TEST)
+    add_executable(k230_dual_channel_updater_host_test
+        k230_dual_channel_updater.cpp
+        ../tests/dual_channel_updater_host_test.cpp
+    )
+    target_compile_features(k230_dual_channel_updater_host_test PRIVATE cxx_std_17)
+    target_include_directories(k230_dual_channel_updater_host_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    target_link_libraries(k230_dual_channel_updater_host_test PRIVATE crypto)
+endif()
 add_executable(k230_xiaozhi_probe k230_xiaozhi_probe.c)
 add_executable(k230_map_tile_downloader k230_map_tile_downloader.c)
 add_executable(k230_camera_focus_probe camera_focus_probe.c)
@@ -546,6 +582,7 @@ target_link_libraries(${ui_target} PRIVATE
     jpeg
     png
     z
+    crypto
     m
     pthread
 )
@@ -667,6 +704,20 @@ target_link_libraries(k230_meshtastic_probe PRIVATE
     pthread
 )
 
+target_include_directories(k230_nrf9151_xdfu PRIVATE
+    ${CMAKE_SYSROOT}/usr/include
+)
+
+target_link_directories(k230_nrf9151_xdfu PRIVATE
+    ${CMAKE_SYSROOT}/usr/lib
+)
+
+target_link_libraries(k230_nrf9151_xdfu PRIVATE
+    gpiod
+    crypto
+    pthread
+)
+
 target_link_directories(k230_qr_scan PRIVATE
     ${CMAKE_SYSROOT}/usr/lib
 )
@@ -739,6 +790,7 @@ set(K230_PHONE_UI_INSTALL_TARGETS
     k230_qr_scan
     k230_pcm_volume
     k230_nrf52840_dfu
+    k230_nrf9151_xdfu
     k230_xiaozhi_probe
     k230_map_tile_downloader
     k230_camera_focus_probe

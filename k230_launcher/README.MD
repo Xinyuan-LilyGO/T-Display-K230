@@ -106,7 +106,7 @@ The script installs:
 - `buildroot-overlay/package/k230_phone_ui`
 - `BR2_PACKAGE_K230_PHONE_UI=y` in `k230_canmv_t_display_rm69a10_defconfig`
 - `S99zz_k230_phone_ui` autostart service
-- default media folders: `/root/music`, `/root/nes`, `/root/gameboy`, `/root/videos`, `/root/photos`, `/root/screenshots`, `/root/recordings`, `/root/lorawan`, `/root/meshtastic`, `/root/notification`, `/root/nrf52840/firmware`
+- default media folders: `/root/music`, `/root/nes`, `/root/gameboy`, `/root/videos`, `/root/photos`, `/root/screenshots`, `/root/recordings`, `/root/lorawan`, `/root/meshtastic`, `/root/notification`, `/root/nrf52840/firmware`, `/root/nrf9151/firmware`
 - optional bundled media from `resources/videos` into `/root/videos`
 - optional bundled media from `resources/music` into `/root/music`
 - optional bundled notification sounds from `resources/notification` into `/root/notification`
@@ -162,6 +162,7 @@ The launcher expects these folders on the device:
 /root/meshtastic           Meshtastic channel/profile/cache files
 /root/notification         Notification sound files
 /root/nrf52840/firmware    nRF52840 DFU package, normally firmware.zip
+/root/nrf9151/firmware     nRF9151 signed application XDFU manifest and image copied with MTP
 /root/maps                 Optional offline map tiles copied by the user
 ```
 

@@ -72,6 +72,7 @@ typedef struct {
     char imei[64];
     char firmware[64];
     char application_version[64];
+    char application_version_source[32];
     char sim_status[48];
     char operator_name[96];
     char ip[96];
@@ -173,6 +174,7 @@ int k230_nrf9151_status_monitor_start(void);
 void k230_nrf9151_status_monitor_stop(void);
 void k230_nrf9151_status_monitor_request_refresh(void);
 int k230_nrf9151_status_monitor_active(void);
+void k230_nrf9151_xdfu_exclusive_set(int enabled);
 int k230_nrf9151_run_lte_check(k230_nrf9151_status_t *status,
                                char *log, size_t log_len);
 int k230_nrf9151_run_lte_check_ex(k230_nrf9151_status_t *status,

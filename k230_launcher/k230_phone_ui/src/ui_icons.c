@@ -301,6 +301,8 @@ static const char *ui_icon_name_for_page(page_id_t page)
         return "reboot";
     case PAGE_NRF52840_DFU:
         return "dfu";
+    case PAGE_NRF9151_MTP_UPGRADE:
+        return "mtp";
     case PAGE_HOME:
     default:
         return NULL;
