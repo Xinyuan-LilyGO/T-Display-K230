@@ -845,6 +845,10 @@ static int verify_manifest(const k230_nrf9151_xdfu_config_t *config,
        lower(value) == "development_only") {
         manifest->development_only = 1;
     }
+    if(json_string_any(json, "distribution", &value) &&
+       lower(value) == "development_only") {
+        manifest->development_only = 1;
+    }
     if(!json_u64(json, "hardware_id", &number) || number > INT_MAX) {
         status->error = K230_NRF9151_XDFU_ERR_MANIFEST;
         copy_text(status->detail, sizeof(status->detail), "invalid hardware_id");

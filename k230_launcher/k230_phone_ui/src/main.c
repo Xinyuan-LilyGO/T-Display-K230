@@ -1430,7 +1430,8 @@ static int display_idle_is_dimmed(void)
 
 static int touch_input_blocked(void)
 {
-    return ui_power_manager_touch_blocked();
+    return ui_power_manager_touch_blocked() ||
+           ui_nrf9151_mtp_upgrade_input_locked();
 }
 
 static void display_idle_poll(void)
@@ -4700,6 +4701,12 @@ static void nav_to(page_id_t page)
     if(page == current_page) {
         return;
     }
+    if(current_page == PAGE_NRF9151_MTP_UPGRADE &&
+       ui_nrf9151_mtp_upgrade_is_running()) {
+        touch_trace_log("NAV_LOCKED page=%s target=%s", page_name(current_page),
+                        page_name(page));
+        return;
+    }
     if(nav_transition_busy(page)) {
         return;
     }
@@ -4751,6 +4758,10 @@ static void nav_back(void)
         return;
     }
     if(current_page == PAGE_NRF52840_DFU && ui_nrf52840_dfu_is_running()) {
+        return;
+    }
+    if(current_page == PAGE_NRF9151_MTP_UPGRADE &&
+       ui_nrf9151_mtp_upgrade_is_running()) {
         return;
     }
     if(ui_input_handle_back()) {

@@ -254,6 +254,14 @@ static bool parse_metadata(const fs::path &manifest_path,
        lower(release_class) == "development_only") {
         metadata->development_only = true;
     }
+    /* Older nRF9151 MTP manifests classify the package with the distribution
+     * field only. Preserve the explicit development/test contract so the UI
+     * selects the test-key fixture verifier instead of the production key. */
+    std::string distribution;
+    if(json_string(json, "distribution", &distribution) &&
+       lower(distribution) == "development_only") {
+        metadata->development_only = true;
+    }
     return true;
 }
 

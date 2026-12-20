@@ -545,12 +545,14 @@ void ui_nrf9151_mtp_upgrade_cleanup(void)
 
 int ui_nrf9151_mtp_upgrade_is_running(void)
 {
-    std::lock_guard<std::mutex> guard(g_lock);
-    return g_running ? 1 : 0;
+    /* Kept for the existing main.c call site. Updates no longer own global
+     * navigation, so this API must never report a page-wide lock. */
+    return 0;
 }
 
 int ui_nrf9151_mtp_upgrade_input_locked(void)
 {
+    /* Input remains available while the Update button is disabled. */
     return 0;
 }
 

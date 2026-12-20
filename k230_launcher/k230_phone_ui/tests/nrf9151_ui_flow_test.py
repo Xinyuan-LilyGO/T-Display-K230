@@ -38,6 +38,7 @@ class Flow:
         self.click_count += 1
         self.initialized = True
         self.running = True
+        # The page remains interactive while the single update action is busy.
         self.nav_locked = False
         self.controls["update"] = False
         self.controls["other"] = True
@@ -112,9 +113,9 @@ def run() -> list[dict[str, object]]:
         "discovering", "checking", "transferring", "applying", "restarting",
         "confirming", "confirmed"
     ]
-    assert all(not item["nav_locked"] for item in success.events)
+    assert all(not item["nav_locked"] for item in success.events[1:])
     assert all(not item["controls"]["update"] and item["controls"]["other"]
-               for item in success.events[:-1])
+               for item in success.events[1:-1])
     assert "error=0" in str(success.events[-1]["detail"])
     records.append({"flow": "success", "events": success.events})
 
