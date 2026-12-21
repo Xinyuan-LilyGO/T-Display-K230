@@ -14836,6 +14836,23 @@ static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
 
     update_time_labels(NULL);
 
+    /* Home icon boxes are created after the startup theme hook runs.  On a
+     * cold portrait start that left the first frame with default image scale
+     * and without the skin outline until a later theme change rebuilt them.
+     * Re-apply the resolved theme after the page content exists so the first
+     * frame uses the same icon geometry and border resources as a skin switch.
+     */
+    if(page == PAGE_HOME) {
+        ui_icons_apply_theme();
+        lv_obj_update_layout(scr);
+        lv_obj_invalidate(scr);
+        lv_obj_invalidate(lv_layer_top());
+        touch_trace_log("HOME_ICON_THEME_NORMALIZE theme=%d rotation=%d "
+                        "logical=%dx%d",
+                        ui_theme_current(), display_rotation_degrees,
+                        display_logical_width(), display_logical_height());
+    }
+
     touch_trace_log("PAGE_CONTENT_SWAP page=%s mode=static-shell-no-slide-r57",
                     page_name(page));
     if(root_transition) {
