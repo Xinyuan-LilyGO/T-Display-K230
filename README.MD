@@ -132,8 +132,9 @@ sudo apt install -y git ca-certificates build-essential make rsync python3
 ```
 
 Clone and build inside the WSL Linux filesystem, for example under `~/work`.
-Do not build under `/mnt/c/Users/...`; that path is slower and can break
-Linux-style permissions or symlinks used by the SDK.
+Keep the checkout in the Linux filesystem because mounted Windows directories
+can be slower and may not preserve the Linux permissions or symlinks used by
+the SDK.
 
 ```sh
 mkdir -p ~/work

@@ -18,7 +18,7 @@ ACK_WAIT_MS=2500
 CONNECT_TIMEOUT="${CONNECT_TIMEOUT:-8}"
 SSH_KEY="${SSH_KEY:-}"
 SSH_PORT="${SSH_PORT:-}"
-RESULT_DIR="${RESULT_DIR:-/root/work/k230-script/results}"
+RESULT_DIR="${RESULT_DIR:-${TMPDIR:-/tmp}/k230-script/results}"
 REMOTE_PROBE_FILE="/root/videos/flrc_probe.bin"
 RESTART_UI=1
 

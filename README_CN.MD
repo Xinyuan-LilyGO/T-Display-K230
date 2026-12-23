@@ -125,9 +125,8 @@ sudo apt update
 sudo apt install -y git ca-certificates build-essential make rsync python3
 ```
 
-源码和构建目录请放在 WSL 的 Linux 文件系统内，例如 `~/work`不要放在
-`/mnt/c/Users/...` 下面编译；这个路径速度较慢，也可能影响 SDK 依赖的 Linux
-权限和软链接
+源码和构建目录请放在 WSL 的 Linux 文件系统内，例如 `~/work`。挂载的
+Windows 目录可能速度较慢，也可能影响 SDK 依赖的 Linux 权限和软链接。
 
 ```sh
 mkdir -p ~/work

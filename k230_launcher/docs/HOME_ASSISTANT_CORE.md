@@ -116,8 +116,7 @@ cmake --build build --target k230_phone_ui k230_phone_ui_fullswitch_test -j6
 ```
 
 On 2026-12-12 both targets compiled and linked with the existing SDK's curl and
-cJSON. The isolated build is at
-`/mnt/code-server/external/work/ha-core-validation-20261212/build`.
+cJSON. The isolated validation build directory contains the resulting files.
 The test board `192.168.100.137` has libcurl, cJSON and the system CA bundle;
 its unauthenticated `GET http://192.168.50.211:8123/api/` returned HTTP 401.
 No launcher deployment or real entity write was performed by this core worker.

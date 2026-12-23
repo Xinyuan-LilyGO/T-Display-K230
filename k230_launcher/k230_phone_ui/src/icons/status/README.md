@@ -1,7 +1,5 @@
 # Launcher status icons
 
-The PNG files in this directory are embedded runtime copies generated from the
-shared originals in `/mnt/code-server/external/work/t-display-k230-resource/icons/common/source/`.
 
 - Source set: Pictogrammers Material Design Icons, Apache-2.0
 - Source files: `status-wifi.svg`, `status-bluetooth.svg`, and `status-gps.svg`

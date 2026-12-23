@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SRC_DIR=$(cd "$SCRIPT_DIR/../src" && pwd)
-OUTPUT_ROOT=${K230_DUAL_UPDATE_OUTPUT_ROOT:-/mnt/code-server/external/work/plan/apps/dual-channel-updater-222/host-test}
+OUTPUT_ROOT=${K230_DUAL_UPDATE_OUTPUT_ROOT:-${TMPDIR:-/tmp}/k230-dual-channel-updater-host-test}
 mkdir -p "$OUTPUT_ROOT"
 
 CXX=${CXX:-g++}

@@ -9,7 +9,7 @@ SSH_OPTS=(
 )
 APP_DIR="${APP_DIR:-/root/app/k230_phone_ui}"
 PROBE="${APP_DIR}/k230_meshtastic_probe"
-CLI="${MESHTASTIC_CLI:-/root/work/.venvs/meshtastic-cli/bin/meshtastic}"
+CLI="${MESHTASTIC_CLI:-meshtastic}"
 PORT="${PORT:-/dev/ttyUSB0}"
 TIMEOUT="${TIMEOUT:-70}"
 WAIT_TO_DISCONNECT="${WAIT_TO_DISCONNECT:-3}"

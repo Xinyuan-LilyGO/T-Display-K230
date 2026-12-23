@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 BUILDROOT_PATH=$(pwd)
-#BINARIES_DIR=/home/wangjianxin/k230_linux_sdk/output/k230_canmv_defconfig/images
+# Buildroot supplies the image directory through its hook environment.
 UBOOT_BUILD_DIR=${BUILD_DIR}/uboot-2022.10
 K230_SDK_ROOT=$(dirname $(dirname ${BASE_DIR}))
 GENIMAGE_CFG_SD=$(dirname $(realpath "$0"))/genimage_cfg/genimage.cfg

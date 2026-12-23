@@ -16,7 +16,7 @@ RESTART_UI=1
 CONNECT_TIMEOUT="${CONNECT_TIMEOUT:-8}"
 SSH_KEY="${SSH_KEY:-}"
 SSH_PORT="${SSH_PORT:-}"
-RESULT_DIR="${RESULT_DIR:-/root/work/k230-script/results}"
+RESULT_DIR="${RESULT_DIR:-${TMPDIR:-/tmp}/k230-script/results}"
 REMOTE_APP_DIR="${REMOTE_APP_DIR:-/root/app/k230_phone_ui}"
 BENCH_BIN="${BENCH_BIN:-k230_lora_flrc_bench}"
 
@@ -43,7 +43,7 @@ Options:
   --deploy                  Deploy current built launcher to both boards first.
   --no-restart-ui           Leave launcher stopped after test.
   --result-dir DIR          Local result directory.
-                            Default: /root/work/k230-script/results.
+                            Default: $TMPDIR/k230-script/results, or /tmp/k230-script/results.
   --ssh-key FILE            SSH private key.
   --ssh-port PORT           SSH port.
   --connect-timeout SEC     SSH connect timeout. Default: 8.

@@ -3,7 +3,7 @@ set -euo pipefail
 
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC_DIR="${TEST_DIR}/../src"
-TMP_ROOT="${TMPDIR:-/mnt/code-server/tmp}"
+TMP_ROOT="${TMPDIR:-/tmp}"
 mkdir -p "${TMP_ROOT}"
 BUILD_DIR="$(mktemp -d "${TMP_ROOT}/nrf9151-version-test.XXXXXX")"
 trap 'rm -rf "${BUILD_DIR}"' EXIT

@@ -19,7 +19,7 @@ if command -v k230-build >/dev/null 2>&1; then
 elif command -v make >/dev/null 2>&1; then
     MAKE_CMD=(make)
 else
-    echo "Neither k230-build nor make is available. Load /mnt/code-server/env.sh first." >&2
+    echo "Neither k230-build nor make is available. Load the project toolchain environment first." >&2
     exit 127
 fi
 

@@ -78,6 +78,4 @@ including complete long bodies, unobscured actions, noninteractive decoration,
 content-driven decoration visibility, scroll/clear/navigation, slider limits,
 real pointer drags, mute/restore and theme-picker value retention. The evidence
 script checks 444 capsule fill/clip pixels and exports eight reference pairs.
-FreeType is required for the Chinese/Japanese visual evidence. The latest
-integrated device evidence and deployment hashes are in
-`/mnt/code-server/external/work/t-display-k230/verify/four-theme-panels-20261213/`.
+FreeType is required for the Chinese/Japanese visual evidence.
