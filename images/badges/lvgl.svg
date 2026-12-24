@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="36" viewBox="0 -2 124 36">
+  <title>LVGL UI</title>
+  <path fill="#151e40" stroke="#6579d4" d="M6 .5H115.5L123.5 8.5V26Q123.5 31.5 118 31.5H8.5L.5 23.5V6Q.5 .5 6 .5Z"/>
+  <path fill="#24336c" d="M6 1H50L37 31H8.7L1 23.3V6Q1 1 6 1Z"/>
+  <path fill="#bcaaff" d="M110 1H115.3L123 8.7V14L121 12V9.5L114.5 3H112Z"/>
+  <g transform="translate(21 6)" fill="none" stroke="#bcaaff" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#7466eb" d="M.8 6L10 1.4L19.2 6L10 10.6Z"/>
+    <path d="M.8 10.2L10 14.8L19.2 10.2M.8 14.4L10 19L19.2 14.4"/>
+    <path stroke="#f0edff" d="M6.7 6L10 4.4"/>
+  </g>
+  <g transform="translate(49 11) scale(1.04 1)" fill="none" stroke="#fafbff" stroke-width="1.93" stroke-linecap="round" stroke-linejoin="round">
+    <path transform="translate(0 0)" d="M0 0V10H5.8"/>
+    <path transform="translate(8 0)" d="M0 0L3.7 10H4.3L8 0"/>
+    <path transform="translate(18.2 0)" d="M7.5 1.2C4.7 -1.4 0 .2 0 5S4.8 11.4 8.1 8.6V5.6H5"/>
+    <path transform="translate(29.75 0)" d="M0 0V10H5.8"/>
+    <path transform="translate(42.2 0)" d="M0 0V6.4C0 11.3 7.1 11.3 7.1 6.4V0"/>
+    <path transform="translate(52.75 0)" d="M0 0V10"/>
+  </g>
+</svg>

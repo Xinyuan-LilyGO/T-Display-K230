@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="36" viewBox="0 -2 124 36">
+  <title>AMOLED</title>
+  <path fill="#151e40" stroke="#6579d4" d="M6 .5H115.5L123.5 8.5V26Q123.5 31.5 118 31.5H8.5L.5 23.5V6Q.5 .5 6 .5Z"/>
+  <path fill="#24336c" d="M6 1H44L31 31H8.7L1 23.3V6Q1 1 6 1Z"/>
+  <path fill="#ff9edb" d="M110 1H115.3L123 8.7V14L121 12V9.5L114.5 3H112Z"/>
+  <g transform="translate(15 6)" fill="none" stroke="#ff9edb" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="-2" y="4" width="19" height="12" rx="2.7"/>
+    <circle cx="20" cy="10" r="2.7"/>
+    <path stroke="#fff3fb" d="M20 10L21.5 8.5"/>
+    <path stroke="#ff9edb" d="M1.4 12.7L5.1 9L8.1 11.6L13 6.9"/>
+  </g>
+  <g transform="translate(45 11) scale(1.04 1)" fill="none" stroke="#fafbff" stroke-width="1.93" stroke-linecap="round" stroke-linejoin="round">
+    <path transform="translate(0 0)" d="M0 10L3.7 0H4.3L8 10M1.2 7.1H6.8"/>
+    <path transform="translate(11.45 0)" d="M0 10V0H.5L4.45 6.6L8.4 0H8.9V10"/>
+    <path transform="translate(23.8 0)" d="M0 5C0 -1.7 8.7 -1.7 8.7 5S0 11.7 0 5Z"/>
+    <path transform="translate(35.95 0)" d="M0 0V10H5.8"/>
+    <path transform="translate(45.2 0)" d="M5.8 0H0V10H5.8M0 4.9H5"/>
+    <path transform="translate(54.45 0)" d="M0 0H2.8C9.1 0 9.1 10 2.8 10H0Z"/>
+  </g>
+</svg>

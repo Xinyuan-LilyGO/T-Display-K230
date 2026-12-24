@@ -5,7 +5,14 @@
 <h1 align = "center">🌟 LilyGo T-Display K230 🌟</h1>
 
 <p align="center">
-  <img src="./images/top.png" alt="LilyGo logo" width="640" />
+  <img src="./images/t-display-k230.webp" alt="T-Display K230. One device, many looks." width="640" />
+</p>
+
+<p align="center">
+  <a href="./k230_bsp/README_CN.MD"><img src="./images/badges/k230.svg" alt="K230 RISC-V" width="124" height="36" /></a>
+  <a href="./k230_bsp/docs/HARDWARE_PINMAP_CN.md#主板设备"><img src="./images/badges/amoled.svg" alt="AMOLED" width="124" height="36" /></a>
+  <a href="./k230_launcher/README_CN.MD"><img src="./images/badges/lvgl.svg" alt="LVGL UI" width="124" height="36" /></a>
+  <a href="./k230_launcher/docs/APPS_CN.md#应用列表"><img src="./images/badges/lora.svg" alt="LoRa" width="124" height="36" /></a>
 </p>
 
 [English](./README.MD) | [中文](./README_CN.MD)

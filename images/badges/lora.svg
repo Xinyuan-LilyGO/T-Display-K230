@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="36" viewBox="0 -2 124 36">
+  <title>LoRa</title>
+  <path fill="#151e40" stroke="#6579d4" d="M6 .5H115.5L123.5 8.5V26Q123.5 31.5 118 31.5H8.5L.5 23.5V6Q.5 .5 6 .5Z"/>
+  <path fill="#24336c" d="M6 1H59L46 31H8.7L1 23.3V6Q1 1 6 1Z"/>
+  <path fill="#55efcf" d="M110 1H115.3L123 8.7V14L121 12V9.5L114.5 3H112Z"/>
+  <g transform="translate(30 6)" fill="none" stroke="#55efcf" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3.6 1.8Q-2.1 7 3.6 12.2M6.3 4.2Q3.3 7 6.3 9.8M16.4 1.8Q22.1 7 16.4 12.2M13.7 4.2Q16.7 7 13.7 9.8M10 9L6.6 18.5M10 9L13.4 18.5M8.2 15.4H11.8"/>
+    <circle cx="10" cy="7" r="2" stroke="none" fill="#86ffe1"/>
+  </g>
+  <g transform="translate(58 11) scale(1.08 1)" fill="none" stroke="#fafbff" stroke-width="1.93" stroke-linecap="round" stroke-linejoin="round">
+    <path transform="translate(0 0)" d="M0 0V10H5.8"/>
+    <path transform="translate(8 0)" d="M0 6.5C0 1.8 6.5 1.8 6.5 6.5S0 11.2 0 6.5Z"/>
+    <path transform="translate(17.95 0)" d="M0 10V0H3.4C7.4 0 7.4 5.6 3.4 5.6H0M3.4 5.6L6.6 10"/>
+    <path transform="translate(28 0)" d="M.6 3.8C2.9 2.2 6.2 3 6.2 5.5V10M6.2 6H2.5C-.6 6 -.9 10 2.3 10Q4.8 10 6.2 8.2"/>
+  </g>
+</svg>

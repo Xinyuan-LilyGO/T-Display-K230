@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="36" viewBox="0 -2 124 36">
+  <title>K230 RISC-V</title>
+  <path fill="#151e40" stroke="#6579d4" d="M6 .5H115.5L123.5 8.5V26Q123.5 31.5 118 31.5H8.5L.5 23.5V6Q.5 .5 6 .5Z"/>
+  <path fill="#24336c" d="M6 1H37L24 31H8.7L1 23.3V6Q1 1 6 1Z"/>
+  <path fill="#64ddff" d="M110 1H115.3L123 8.7V14L121 12V9.5L114.5 3H112Z"/>
+  <g transform="translate(8 6)" fill="none" stroke="#64ddff" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3.5" y="3.5" width="13" height="13" rx="2"/>
+    <path d="M6 1V3M10 1V3M14 1V3M6 17V19M10 17V19M14 17V19M1 6H3M1 10H3M1 14H3M17 6H19M17 10H19M17 14H19"/>
+    <path fill="#64ddff" stroke="none" d="M7 7H13V11L11 13H7Z"/>
+  </g>
+  <g transform="translate(36 11) scale(0.916 1)" fill="none" stroke="#fafbff" stroke-width="1.93" stroke-linecap="round" stroke-linejoin="round">
+    <path transform="translate(0 0)" d="M0 0V10M6.4 0L0 6.5M2.9 3.6L6.6 10"/>
+    <path transform="translate(9.72 0)" d="M0 2Q.8 0 3.1 0C6 0 7 2.9 5.1 4.9L0 10H6.3"/>
+    <path transform="translate(19.14 0)" d="M.3 0H6L2.6 4H3.4C7.7 4 7.1 10 3 10Q1.1 10 0 8.7"/>
+    <path transform="translate(28.56 0)" d="M0 3.6C0 -1.3 6.4 -1.3 6.4 3.6V6.4C6.4 11.3 0 11.3 0 6.4Z"/>
+    <path transform="translate(41.28 0)" d="M0 10V0H3.4C7.4 0 7.4 5.6 3.4 5.6H0M3.4 5.6L6.6 10"/>
+    <path transform="translate(51 0)" d="M0 0V10"/>
+    <path transform="translate(54.12 0)" d="M6.1 1Q5 0 3.2 0C-.8 0 -.9 4 2.5 4.7L4.1 5.1C7.7 6 7.1 10 3.3 10Q1.2 10 0 8.7"/>
+    <path transform="translate(63.64 0)" d="M7.2 1.2C4.5 -1.4 0 .2 0 5S4.5 11.4 7.2 8.8"/>
+    <path transform="translate(73.96 0)" d="M0 5.7H3.1"/>
+    <path transform="translate(80.18 0)" d="M0 0L3.7 10H4.3L8 0"/>
+  </g>
+</svg>

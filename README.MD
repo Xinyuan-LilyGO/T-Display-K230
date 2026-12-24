@@ -6,7 +6,14 @@
 
 
 <p align="center">
-  <img src="./images/top.png" alt="LilyGo logo" width="640" />
+  <img src="./images/t-display-k230.webp" alt="T-Display K230. One device, many looks." width="640" />
+</p>
+
+<p align="center">
+  <a href="./k230_bsp/README.MD"><img src="./images/badges/k230.svg" alt="K230 RISC-V" width="124" height="36" /></a>
+  <a href="./k230_bsp/docs/HARDWARE_PINMAP.md#main-board-devices"><img src="./images/badges/amoled.svg" alt="AMOLED" width="124" height="36" /></a>
+  <a href="./k230_launcher/README.MD"><img src="./images/badges/lvgl.svg" alt="LVGL UI" width="124" height="36" /></a>
+  <a href="./k230_launcher/docs/APPS.md#apps"><img src="./images/badges/lora.svg" alt="LoRa" width="124" height="36" /></a>
 </p>
 
 [English](./README.MD) | [中文](./README_CN.MD)
@@ -258,7 +265,7 @@ Generated image files under `k230_bsp/images/` are local build artifacts.
 
 ## Schematic
 
-- [K230-A 主板](./schematic/mainboard/)
+- [K230-A motherboard](./schematic/mainboard/)
 - [K230-B nRF52840 v1.0](./schematic/nRF52840-V1.0/)
 - [K230-B nRF52840 v1.1](./schematic/nRF52840-V1.1/)
 - [K230-C nRF9151 v1.0](./schematic/nRF9151-Keyboard-V1.0/)
