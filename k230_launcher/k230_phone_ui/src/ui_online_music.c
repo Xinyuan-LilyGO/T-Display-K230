@@ -3,6 +3,7 @@
 #include "ui_audio.h"
 #include "ui_input.h"
 #include "ui_music_assets.h"
+#include "ui_i18n.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -32,7 +33,7 @@ static lv_obj_t *volume_label;
 static lv_obj_t *mode_button, *transport_prev, *transport_next, *tools[3];
 static lv_obj_t *playback_title_clip, *playback_title_label;
 static lv_obj_t *playback_meta_clip, *playback_meta_label;
-static const char *mode_names[]={"顺序播放","列表循环","单曲循环"};
+static const char *mode_names[]={"Sequence","List loop","Single loop"};
 static lv_image_dsc_t cover_dsc;
 #define THUMB_SIZE 160
 /* Each decoded tile owns its pixels until the LVGL tree is deleted. Only
@@ -110,7 +111,7 @@ static void render(void);
 static const uint32_t BG=0x101418, PANEL=0x1B222C, EDGE=0x303B48, INK=0xF2F5F8, MUTED=0x9AA4AF, ACCENT=0x25C281;
 static lv_obj_t *text(lv_obj_t *p,const char *s,int x,int y,int w,int size,uint32_t color){
     const lv_font_t *f=size>=30?&lv_font_montserrat_32:size>=24?&lv_font_montserrat_24:&lv_font_montserrat_18;
-    lv_obj_t *o=ui_label(p,s,f,color);lv_obj_set_pos(o,x,y);lv_obj_set_width(o,w);lv_label_set_long_mode(o,LV_LABEL_LONG_DOT);return o;
+    lv_obj_t *o=ui_label(p,ui_tr(s),f,color);lv_obj_set_pos(o,x,y);lv_obj_set_width(o,w);lv_label_set_long_mode(o,LV_LABEL_LONG_DOT);return o;
 }
 static lv_obj_t *single_line_label(lv_obj_t *p,const char *s,int x,int y,int w,int size,uint32_t color){
     const lv_font_t *f=size>=30?&lv_font_montserrat_32:size>=24?&lv_font_montserrat_24:&lv_font_montserrat_18;
@@ -135,7 +136,7 @@ static lv_obj_t *panel(lv_obj_t *p,int x,int y,int w,int h){lv_obj_t *o=ui_panel
 static lv_obj_t *button(lv_obj_t *p,const char *s,int x,int y,int w,lv_event_cb_t cb,intptr_t data,int primary){
     lv_obj_t *o=lv_button_create(p);lv_obj_set_pos(o,x,y);lv_obj_set_size(o,w,56);lv_obj_set_style_radius(o,square()?3:16,0);lv_obj_set_style_bg_color(o,lv_color_hex(primary?ACCENT:0x242C36),0);
     lv_obj_set_style_border_width(o,square()?2:1,0);lv_obj_set_style_border_color(o,lv_color_hex(EDGE),0);
-    lv_obj_t *l=ui_label(o,s,&lv_font_montserrat_18,primary?0x101418:INK);lv_obj_center(l);ui_make_click_forwarder(l);
+    lv_obj_t *l=ui_label(o,ui_tr(s),&lv_font_montserrat_18,primary?0x101418:INK);lv_obj_center(l);ui_make_click_forwarder(l);
     if(cb) lv_obj_add_event_cb(o,cb,LV_EVENT_CLICKED,(void *)data);
     return o;
 }
@@ -191,8 +192,8 @@ static void playback_overlay(int w,int h){
     lv_obj_t *shade=lv_obj_create(root);lv_obj_remove_style_all(shade);lv_obj_set_size(shade,w,h);lv_obj_set_style_bg_color(shade,lv_color_hex(0x000000),0);lv_obj_set_style_bg_opa(shade,LV_OPA_70,0);lv_obj_add_flag(shade,LV_OBJ_FLAG_CLICKABLE);
     int pw=w>h?650:w-48,ph=h>720?720:h-32;
     lv_obj_t *box=panel(shade,(w-pw)/2,(h-ph)/2,pw,ph);
-    text(box,playback_panel==1?"当前队列":"曲目信息",24,20,pw-48,30,INK);
-    button(box,"关闭",pw-126,12,102,close_playback,0,0);
+    text(box,playback_panel==1?"Current queue":"Track information",24,20,pw-48,30,INK);
+    button(box,"Close",pw-126,12,102,close_playback,0,0);
     lv_obj_t *list=lv_obj_create(box);lv_obj_remove_style_all(list);lv_obj_set_pos(list,24,88);lv_obj_set_size(list,pw-48,ph-108);lv_obj_set_scroll_dir(list,LV_DIR_VER);
     if(playback_panel==1){
         ms_result *queue=malloc(sizeof(*queue));if(!queue)return;om_get_queue(queue);
@@ -207,12 +208,12 @@ static void playback_overlay(int w,int h){
             char duration[32];snprintf(duration,sizeof(duration),"%d:%02d",it->duration/60,it->duration%60);text(b,duration,pw-122,28,70,18,MUTED);
         }free(queue);
     }else{
-        const char *labels[]={"曲名","艺人","专辑"};const char *values[]={state.current.title,state.current.artist,state.current.album};int y=0;
+        const char *labels[]={"Track title","Artist","Album"};const char *values[]={state.current.title,state.current.artist,state.current.album};int y=0;
         for(int i=0;i<3;i++){
             text(list,labels[i],0,y,pw-48,18,MUTED);y+=34;
             lv_obj_t *v=text(list,values[i],0,y,pw-48,i?24:30,INK);lv_label_set_long_mode(v,LV_LABEL_LONG_WRAP);lv_obj_update_layout(v);y+=lv_obj_get_height(v)+32;
         }
-        char duration[64];snprintf(duration,sizeof(duration),"时长  %d:%02d",state.duration/60,state.duration%60);text(list,duration,0,y,pw-48,24,INK);
+        char duration[64];snprintf(duration,sizeof(duration),"%s  %d:%02d",ui_tr("Duration"),state.duration/60,state.duration%60);text(list,duration,0,y,pw-48,24,INK);
         text(list,mode_names[state.mode],0,y+52,pw-48,18,ACCENT);
     }
 }
@@ -246,10 +247,10 @@ static void input_done(const char *value,void *data){int field=(int)(intptr_t)da
     render();
 }
 static void input(lv_event_t *e){int field=(int)(intptr_t)lv_event_get_user_data(e);ui_input_dialog_config_t c={0};
-    c.title=field==0?"Server address":field==1?"Username":field==2?"Password":"Search songs, albums, artists";
+    c.title=field==0?ui_tr("Server address"):field==1?ui_tr("Username"):field==2?ui_tr("Password"):ui_tr("Search songs, albums, artists");
     c.placeholder=field==0?"https://music.example.com":"";
     c.initial_text=field==0?draft.url:field==1?draft.user:field==2?draft.password:query;
-    c.submit_text="OK";c.password_mode=field==2;c.password_no_reveal=0;c.max_length=field==0?sizeof(draft.url)-1:field==1?sizeof(draft.user)-1:field==2?sizeof(draft.password)-1:sizeof(query)-1;
+    c.submit_text=ui_tr("OK");c.password_mode=field==2;c.password_no_reveal=0;c.max_length=field==0?sizeof(draft.url)-1:field==1?sizeof(draft.user)-1:field==2?sizeof(draft.password)-1:sizeof(query)-1;
     c.submit_cb=input_done;c.user_data=(void *)(intptr_t)field;ui_input_dialog_open(&c);
 }
 static void test_save(lv_event_t *e){om_submit((om_action)(intptr_t)lv_event_get_user_data(e),NULL,0,&draft);}
@@ -266,11 +267,11 @@ static void cover(lv_obj_t *p,int x,int y,int size){lv_obj_t *frame=panel(p,x,y,
 static void slider_style(lv_obj_t *o){lv_obj_set_style_bg_color(o,lv_color_hex(0x657482),LV_PART_MAIN);lv_obj_set_style_bg_opa(o,LV_OPA_COVER,LV_PART_MAIN);lv_obj_set_style_bg_color(o,lv_color_hex(ACCENT),LV_PART_INDICATOR);lv_obj_set_style_bg_opa(o,LV_OPA_COVER,LV_PART_INDICATOR);lv_obj_set_style_bg_color(o,lv_color_hex(0xF2F5F8),LV_PART_KNOB);lv_obj_set_style_radius(o,square()?0:20,LV_PART_MAIN);lv_obj_set_style_radius(o,square()?0:20,LV_PART_INDICATOR);lv_obj_set_style_radius(o,square()?0:20,LV_PART_KNOB);lv_obj_set_ext_click_area(o,20);}
 static const char *play_state(void){switch(state.state){case OM_BUFFERING:return "Buffering...";case OM_PLAYING:return "Playing";case OM_PAUSED:return "Paused";case OM_FAILED:return "Connection lost. Tap play to retry";case OM_ENDED:return "Album finished";default:return "Ready";}}
 static void update(void){
-    if(mini_title)lv_label_set_text(mini_title,state.current.title[0]?state.current.title:"Choose an album to play");
+    if(mini_title)lv_label_set_text(mini_title,state.current.title[0]?state.current.title:ui_tr("Choose an album to play"));
     const char *symbol=state.state==OM_PLAYING||state.state==OM_BUFFERING?LV_SYMBOL_PAUSE:LV_SYMBOL_PLAY;
     if(mini_play)lv_label_set_text(lv_obj_get_child(mini_play,0),symbol);
     if(play_label)lv_label_set_text(lv_obj_get_child(play_label,0),symbol);
-    if(state_label)lv_label_set_text(state_label,play_state());
+    if(state_label)lv_label_set_text(state_label,ui_tr(play_state()));
     if(seek_slider){lv_slider_set_range(seek_slider,0,state.duration>0?state.duration:1);if(!dragging)lv_slider_set_value(seek_slider,state.elapsed,LV_ANIM_OFF);if(state.duration>0)lv_obj_remove_state(seek_slider,LV_STATE_DISABLED);else lv_obj_add_state(seek_slider,LV_STATE_DISABLED);}
     if(time_label){char b[96];snprintf(b,sizeof(b),"%d:%02d / %d:%02d",state.elapsed/60,state.elapsed%60,state.duration/60,state.duration%60);lv_label_set_text(time_label,b);}
     if(cover_image&&cover_revision!=state.cover_revision){cover_revision=state.cover_revision;
@@ -283,18 +284,18 @@ static void render(void){if(!root)return;lv_obj_clean(root);clear_thumbnails();b
     rendered_content_revision=state.content_revision;
     rendered_busy=state.busy;rendered_action=state.action;last_theme=ui_theme_current();
     lv_obj_set_style_bg_color(root,lv_color_hex(BG),0);
-    if(page!=PLAYER){text(root,page==SERVER?"服务器设置":page==SEARCH?"搜索音乐":page==ALBUM?"专辑详情":page==ARTIST?"艺人专辑":"音乐库",32,14,w-350,30,INK);
+    if(page!=PLAYER){text(root,page==SERVER?"Server settings":page==SEARCH?"Search music":page==ALBUM?"Album details":page==ARTIST?"Artist albums":"Music library",32,14,w-350,30,INK);
         button(root,LV_SYMBOL_HOME,w-296,6,76,nav,LIBRARY,0);button(root,LV_SYMBOL_LIST,w-208,6,76,nav,SEARCH,0);button(root,LV_SYMBOL_SETTINGS,w-120,6,88,nav,SERVER,0);}
     int top=page==PLAYER?0:78,mini_h=page==PLAYER?0:92;
     body=lv_obj_create(root);lv_obj_remove_style_all(body);lv_obj_set_pos(body,margin,top);lv_obj_set_size(body,content_w,h-top-mini_h-12);lv_obj_set_scroll_dir(body,LV_DIR_VER);lv_obj_set_scrollbar_mode(body,LV_SCROLLBAR_MODE_OFF);lv_obj_set_style_pad_bottom(body,20,0);
     if(page==SERVER){int x=landscape?content_w/2+24:0,fw=landscape?content_w-x:content_w;
         text(body,"Subsonic · gonic / Navidrome",0,6,content_w,24,INK);
-        text(body,"地址",0,56,content_w,18,MUTED);button(body,draft.url[0]?draft.url:"Set server address",0,86,landscape?content_w/2-24:content_w,input,0,0);
-        text(body,"用户名",0,162,content_w,18,MUTED);button(body,draft.user[0]?draft.user:"Set username",0,192,landscape?content_w/2-24:content_w,input,1,0);
-        text(body,"密码",x,landscape?56:268,fw,18,MUTED);button(body,draft.password[0]?"••••••••":"Set password",x,landscape?86:298,fw,input,2,0);
-        button(body,"测试连接",x,landscape?166:384,fw/2-8,test_save,OM_TEST,0);button(body,"保存",x+fw/2+8,landscape?166:384,fw/2-8,test_save,OM_SAVE,1);
+        text(body,"Address",0,56,content_w,18,MUTED);button(body,draft.url[0]?draft.url:"Set server address",0,86,landscape?content_w/2-24:content_w,input,0,0);
+        text(body,"Username",0,162,content_w,18,MUTED);button(body,draft.user[0]?draft.user:"Set username",0,192,landscape?content_w/2-24:content_w,input,1,0);
+        text(body,"Password",x,landscape?56:268,fw,18,MUTED);button(body,draft.password[0]?"••••••••":"Set password",x,landscape?86:298,fw,input,2,0);
+        button(body,"Test connection",x,landscape?166:384,fw/2-8,test_save,OM_TEST,0);button(body,"Save",x+fw/2+8,landscape?166:384,fw/2-8,test_save,OM_SAVE,1);
         text(body,state.busy?"Connecting...":ms_error_text(state.error),x,landscape?244:466,fw,18,state.error?0xEF4D5A:ACCENT);
-        text(body,"设置仅保存在此设备。保存成功后返回音乐库。",x,landscape?294:538,fw,18,MUTED);
+        text(body,"Saved locally. Return to music library.",x,landscape?294:538,fw,18,MUTED);
     }else if(page==PLAYER){
         lv_obj_clear_flag(body,LV_OBJ_FLAG_SCROLLABLE);lv_obj_set_style_pad_bottom(body,0,0);
         int bh=h-24,special=ui_music_character(ui_theme_current())!=NULL;
@@ -304,7 +305,7 @@ static void render(void){if(!root)return;lv_obj_clean(root);clear_thumbnails();b
         cover(body,left,landscape?20:16,size);
         int x=landscape?size+24:0,cw=landscape?content_w-x:content_w;
         int y=landscape?24:size+34;
-        playback_title_label=single_line_label(body,state.current.title[0]?state.current.title:"选择歌曲开始播放",x,y,cw,30,INK);
+        playback_title_label=single_line_label(body,state.current.title[0]?state.current.title:ui_tr("Choose an album to play"),x,y,cw,30,INK);
         playback_title_clip=lv_obj_get_parent(playback_title_label);
         char meta[MS_TEXT*2+8];snprintf(meta,sizeof(meta),"%s · %s",state.current.artist,state.current.album);
         playback_meta_label=single_line_label(body,meta,x,y+52,cw,24,MUTED);
@@ -331,18 +332,18 @@ static void render(void){if(!root)return;lv_obj_clean(root);clear_thumbnails();b
     }else if(state.busy&&!(page==LIBRARY&&state.action==OM_LIBRARY&&
         state.result_action==OM_LIBRARY&&state.result_offset==offset&&state.result.count)){
         text(body,"Loading...",0,40,content_w,24,ACCENT);
-    }else if(state.error!=MS_OK){text(body,ms_error_text(state.error),0,30,content_w,24,0xEF4D5A);button(body,"重试",0,114,180,retry,0,1);
+    }else if(state.error!=MS_OK){text(body,ms_error_text(state.error),0,30,content_w,24,0xEF4D5A);button(body,"Retry",0,114,180,retry,0,1);
     }else {
         int y=0;
-        if(page==SEARCH){button(body,query[0]?query:"歌曲 / 专辑 / 艺人",0,0,content_w,input,3,0);y=80;}
+        if(page==SEARCH){button(body,query[0]?query:"Song / album / artist",0,0,content_w,input,3,0);y=80;}
         if(page==ALBUM){int size=landscape?260:280;cover(body,landscape?0:(content_w-size)/2,0,size);
             int dx=landscape?310:0,dy=landscape?0:306,dw=content_w-dx;
-            text(body,detail.parent.title,dx,dy,dw,30,INK);text(body,detail.parent.artist,dx,dy+52,dw,24,MUTED);button(body,detail.full?"Album exceeds 200 songs":"播放专辑",dx,dy+102,dw,all,0,1);
+            text(body,detail.parent.title,dx,dy,dw,30,INK);text(body,detail.parent.artist,dx,dy+52,dw,24,MUTED);button(body,detail.full?"Album exceeds 200 songs":"Play album",dx,dy+102,dw,all,0,1);
             if(landscape) character(body,0,276,260,52);
             y=landscape?216:dy+192;
         }
         ms_result *r=page==ALBUM?&detail:&state.result;
-        if(!r->count){text(body,page==SEARCH?"没有搜索结果":"曲库为空。添加音乐后重试。",0,y+40,content_w,24,MUTED);y+=112;}
+        if(!r->count){text(body,page==SEARCH?"No search results":"Music library is empty. Add music and try again.",0,y+40,content_w,24,MUTED);y+=112;}
         else if(page==LIBRARY||page==ARTIST){int cols=landscape?4:2,gap=20,card=(content_w-gap*(cols-1))/cols;
             int rows=(r->count+cols-1)/cols,tile_h=card+92;
             if(landscape&&tile_h>h-top-mini_h-24)tile_h=h-top-mini_h-24;
@@ -370,10 +371,10 @@ static void render(void){if(!root)return;lv_obj_clean(root);clear_thumbnails();b
             for(int i=0;i<r->count;i++){ms_item *it=&r->items[i];lv_obj_t *b=panel(body,x,y,rw,row_h);lv_obj_add_flag(b,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(b,row,LV_EVENT_CLICKED,(void *)(intptr_t)i);
                 const char *kind=it->kind==MS_SONG?LV_SYMBOL_AUDIO:it->kind==MS_ARTIST?LV_SYMBOL_DIRECTORY:LV_SYMBOL_IMAGE;text(b,kind,14,24,36,24,ACCENT);single_line_label(b,it->title,62,12,rw-78,24,INK);single_line_label(b,it->artist[0]?it->artist:it->kind==MS_ARTIST?"Artist":"Album",62,49,rw-78,18,MUTED);y+=row_h+12;}
         }
-        if(page==LIBRARY||page==SEARCH){button(body,"上一页",0,y+12,160,paginate,-60,0);button(body,"下一页",180,y+12,160,paginate,60,0);y+=96;}
+        if(page==LIBRARY||page==SEARCH){button(body,"Previous page",0,y+12,160,paginate,-60,0);button(body,"Next page",180,y+12,160,paginate,60,0);y+=96;}
         if(page==LIBRARY||page==SEARCH||page==ALBUM) character(body,content_w-230,y+12,220,110);
     }
-    if(mini_h){lv_obj_t *m=panel(root,24,h-88,w-48,76);lv_obj_add_flag(m,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(m,now,LV_EVENT_CLICKED,NULL);mini_title=single_line_label(m,"",16,14,w-200,24,INK);text(m,"打开播放器",16,46,w-200,18,MUTED);mini_play=button(m,LV_SYMBOL_PLAY,w-144,9,80,play,0,1);}
+    if(mini_h){lv_obj_t *m=panel(root,24,h-88,w-48,76);lv_obj_add_flag(m,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(m,now,LV_EVENT_CLICKED,NULL);mini_title=single_line_label(m,"",16,14,w-200,24,INK);text(m,"Open player",16,46,w-200,18,MUTED);mini_play=button(m,LV_SYMBOL_PLAY,w-144,9,80,play,0,1);}
     playback_overlay(w,h);update();app_request_fast_refresh();
 }
 static void tick(lv_timer_t *t){(void)t;if(!root)return;ms_item previous=state.current;om_get_view(&state);
@@ -441,8 +442,8 @@ void ui_online_music_test_tick(void){
                 }
             }
         }
-        else if(!strcmp(command,"test"))test_click("测试连接");
-        else if(!strcmp(command,"save"))test_click("保存");
+        else if(!strcmp(command,"test"))test_click("Test connection");
+        else if(!strcmp(command,"save"))test_click("Save");
         else if(!strcmp(command,"search")){page=SEARCH;input_done(value,(void *)3);}
         else if(!strcmp(command,"row")){int i=atoi(value);ms_result *r=page==ALBUM?&detail:&state.result;if(i>=0&&i<r->count)test_click(r->items[i].title);}
         else if(!strcmp(command,"player")){page=PLAYER;cover_id[0]=0;render();}

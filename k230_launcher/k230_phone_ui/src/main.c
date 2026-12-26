@@ -235,6 +235,7 @@
 
 #include "ui_common.h"
 #include "ui_icons.h"
+#include "ui_i18n.h"
 #include "ui_aquarium.h"
 #if K230_CAMERA_FACE_KPU
 #include "camera_face_detect.h"
@@ -6539,7 +6540,7 @@ static lv_obj_t *icon_tile(lv_obj_t *parent, const app_item_t *item,
                         &lv_font_montserrat_32,
                         ui_icon_semantic_color(semantic_index), glyph_size);
 
-    lv_obj_t *name = label(tile, item->title,
+    lv_obj_t *name = label(tile, ui_tr(item->title),
                            wide_tile ? &lv_font_montserrat_18 :
                            &lv_font_montserrat_16, 0xF2F5F8);
     lv_obj_set_size(name, w - 8, name_h);
