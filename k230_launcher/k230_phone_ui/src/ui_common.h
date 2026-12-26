@@ -127,6 +127,7 @@ typedef enum {
     PAGE_HOME_ASSISTANT,
     PAGE_WEATHER,
     PAGE_ONLINE_MUSIC,
+    PAGE_AQUARIUM,
 } page_id_t;
 
 void app_nav_to_page(page_id_t page);

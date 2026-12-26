@@ -268,6 +268,7 @@ set(K230_PHONE_UI_SOURCES
     ui_audio.c
     ui_music_assets.c
     ui_online_music.c
+    ui_aquarium.c
     ui_online_music_backend.c
     music_subsonic.c
     ui_mic_spectrum.c

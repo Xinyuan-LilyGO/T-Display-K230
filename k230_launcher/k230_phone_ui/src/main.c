@@ -235,6 +235,7 @@
 
 #include "ui_common.h"
 #include "ui_icons.h"
+#include "ui_aquarium.h"
 #if K230_CAMERA_FACE_KPU
 #include "camera_face_detect.h"
 #endif
@@ -744,6 +745,7 @@ static const app_item_t app_items[] = {
     {"Motion", LV_SYMBOL_PLAY, 0xF97316, PAGE_MOTION},
     {"About", LV_SYMBOL_WARNING, 0xA3E635, PAGE_ABOUT},
     {"Reboot", LV_SYMBOL_POWER, 0xEF4D5A, PAGE_REBOOT},
+    {"Cyber Aquarium", LV_SYMBOL_TINT, 0x28C7BD, PAGE_AQUARIUM},
 };
 
 static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
@@ -856,6 +858,8 @@ static const char *page_name(page_id_t page)
         return "nRF9151/XDFU";
     case PAGE_ONLINE_MUSIC:
         return "Online Music";
+    case PAGE_AQUARIUM:
+        return "Aquarium";
     case PAGE_MUSIC:
         return "Music";
     case PAGE_VIDEO:
@@ -13442,6 +13446,7 @@ static void cleanup_page_state(void)
     ui_minecraft_home_leave();
     camera_stop_preview();
     ui_online_music_cleanup();
+    ui_aquarium_cleanup();
     ui_audio_cleanup();
     /* RF Explorer owns the shared LoRa HAL from a cancellable worker.  Stop
      * it before the other radio pages run their unconditional HAL cleanup;
@@ -14654,6 +14659,9 @@ static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
         break;
     case PAGE_ONLINE_MUSIC:
         ui_online_music_create(scr);
+        break;
+    case PAGE_AQUARIUM:
+        ui_aquarium_create(scr);
         break;
     case PAGE_MUSIC:
         ui_music_create(scr);
