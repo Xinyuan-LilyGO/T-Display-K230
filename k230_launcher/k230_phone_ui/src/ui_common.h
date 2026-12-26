@@ -128,6 +128,8 @@ typedef enum {
     PAGE_WEATHER,
     PAGE_ONLINE_MUSIC,
     PAGE_AQUARIUM,
+    PAGE_NETWORK_PROXY,
+    PAGE_FILE_MANAGER,
 } page_id_t;
 
 void app_nav_to_page(page_id_t page);
@@ -157,6 +159,8 @@ void app_preview_status_bar_theme(int index);
 int app_get_battery_soc_cached(int *soc);
 int app_display_logical_width(void);
 int app_display_logical_height(void);
+int ui_status_bar_height(void);
+lv_obj_t *ui_status_bar_obj(void);
 int ui_screen_width(void);
 int ui_screen_height(void);
 int ui_is_landscape(void);

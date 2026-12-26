@@ -237,6 +237,8 @@
 #include "ui_icons.h"
 #include "ui_i18n.h"
 #include "ui_aquarium.h"
+#include "ui_network_proxy.h"
+#include "ui_file_manager.h"
 #if K230_CAMERA_FACE_KPU
 #include "camera_face_detect.h"
 #endif
@@ -698,6 +700,8 @@ static const app_item_t app_items[] = {
     {"QR Scan", "QR", 0x22C55E, PAGE_QR_SCANNER},
     {"Music", LV_SYMBOL_AUDIO, 0x2563EB, PAGE_MUSIC},
     {"Online Music", LV_SYMBOL_AUDIO, 0x25C281, PAGE_ONLINE_MUSIC},
+    {"Network Proxy", "P", 0x60A5FA, PAGE_NETWORK_PROXY},
+    {"File Manager", LV_SYMBOL_LIST, 0x41C7C7, PAGE_FILE_MANAGER},
     {"Video", LV_SYMBOL_VIDEO, 0xF43F5E, PAGE_VIDEO},
     {"Radio", LV_SYMBOL_VOLUME_MAX, 0x25C281, PAGE_NET_RADIO},
     {"I2S Test", "I2S", 0x14B8A6, PAGE_I2S_TEST},
@@ -861,6 +865,10 @@ static const char *page_name(page_id_t page)
         return "Online Music";
     case PAGE_AQUARIUM:
         return "Aquarium";
+    case PAGE_NETWORK_PROXY:
+        return "Network Proxy";
+    case PAGE_FILE_MANAGER:
+        return "File Manager";
     case PAGE_MUSIC:
         return "Music";
     case PAGE_VIDEO:
@@ -4426,6 +4434,16 @@ int app_display_logical_height(void)
     return display_logical_height();
 }
 
+int ui_status_bar_height(void)
+{
+    return STATUS_BAR_H;
+}
+
+lv_obj_t *ui_status_bar_obj(void)
+{
+    return status_bar_obj;
+}
+
 static void style_fullscreen_root(lv_obj_t *obj)
 {
     lv_obj_set_pos(obj, 0, 0);
@@ -4654,6 +4672,7 @@ static page_id_t nav_fallback_parent(page_id_t page)
 {
     switch(page) {
     case PAGE_WIFI:
+    case PAGE_NETWORK_PROXY:
     case PAGE_ETHERNET:
     case PAGE_BLE:
     case PAGE_CELLULAR:
@@ -13448,6 +13467,8 @@ static void cleanup_page_state(void)
     camera_stop_preview();
     ui_online_music_cleanup();
     ui_aquarium_cleanup();
+    ui_network_proxy_cleanup();
+    ui_file_manager_cleanup();
     ui_audio_cleanup();
     /* RF Explorer owns the shared LoRa HAL from a cancellable worker.  Stop
      * it before the other radio pages run their unconditional HAL cleanup;
@@ -14663,6 +14684,12 @@ static void render_page(page_id_t page, lv_screen_load_anim_t anim_type,
         break;
     case PAGE_AQUARIUM:
         ui_aquarium_create(scr);
+        break;
+    case PAGE_NETWORK_PROXY:
+        ui_network_proxy_create(scr);
+        break;
+    case PAGE_FILE_MANAGER:
+        ui_file_manager_create(scr);
         break;
     case PAGE_MUSIC:
         ui_music_create(scr);

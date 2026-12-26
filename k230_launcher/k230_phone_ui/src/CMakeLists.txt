@@ -269,6 +269,9 @@ set(K230_PHONE_UI_SOURCES
     ui_music_assets.c
     ui_online_music.c
     ui_aquarium.c
+    ui_network_proxy.c
+    ui_file_manager.c
+    file_manager_387_assets.c
     ui_online_music_backend.c
     music_subsonic.c
     ui_mic_spectrum.c

@@ -714,6 +714,10 @@ void ui_settings_create(lv_obj_t *scr)
     ui_settings_nav_row(body, y, "WiFi", "Wi-Fi",
                         "Scan networks and connect", 0x25C281, PAGE_WIFI);
     y = settings_next_row_y(y);
+    ui_settings_nav_row(body, y, "P", ui_tr("Network Proxy"),
+                        ui_tr("Proxy settings and traffic simulation"), 0x60A5FA,
+                        PAGE_NETWORK_PROXY);
+    y = settings_next_row_y(y);
     ui_settings_nav_row(body, y, "ETH", "Ethernet",
                         "Wired link status and IP", 0x3DA5FF, PAGE_ETHERNET);
     y = settings_next_row_y(y);
