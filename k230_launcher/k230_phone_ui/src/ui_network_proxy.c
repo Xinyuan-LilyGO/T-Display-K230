@@ -1,11 +1,17 @@
 #include "ui_network_proxy.h"
 #include "ui_theme.h"
 #include "ui_i18n.h"
+#include "ui_hardware.h"
+#include "ui_prefs.h"
+#include <errno.h>
+#include <fcntl.h>
 #include <stdbool.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #ifndef EMSCRIPTEN_KEEPALIVE
 #define EMSCRIPTEN_KEEPALIVE
@@ -16,6 +22,7 @@ typedef struct {
     lv_obj_t *status, *apply, *test, *reset, *keyboard, *proxy_mark, *toggle, *down_rate, *up_rate, *peak_rate, *chart_axis, *scale, *ylabels[5], *xlabels[4];
     lv_timer_t *timer;
     bool enabled, saved, dirty, edge_tracking, edge_cancel_click;
+    bool physical_keyboard;
     int edge_start_x, edge_start_y;
     char protocol_value[12], address_value[96], port_value[8], username_value[64], password_value[64];
     char saved_protocol[12], saved_address[96], saved_port[8], saved_username[64], saved_password[64];
@@ -25,7 +32,174 @@ typedef struct {
 } proxy_state_t;
 static proxy_state_t proxy;
 static bool persisted_valid;
+static bool persisted_enabled = true;
 static char persisted_protocol[12]="HTTP", persisted_address[96]="proxy.example", persisted_port[8]="8080", persisted_username[64], persisted_password[64];
+
+#define PROXY_PREF_VALID "network.proxy.valid"
+#define PROXY_PREF_ENABLED "network.proxy.enabled"
+#define PROXY_PREF_PROTOCOL "network.proxy.protocol"
+#define PROXY_PREF_ADDRESS "network.proxy.address"
+#define PROXY_PREF_PORT "network.proxy.port"
+#define PROXY_SECRET_FILE UI_PREFS_DIR "/network_proxy.secret"
+
+/* Credentials are kept in a private, atomically replaced file.  The file is
+ * hex encoded so a value cannot add a setting line, and this module never logs
+ * either credential. */
+static void proxy_hex_encode(const char *src, char *dst, size_t dst_len)
+{
+    static const char hex[] = "0123456789abcdef";
+    size_t i, n = src ? strlen(src) : 0;
+
+    if(!dst || dst_len == 0) return;
+    if(n > (dst_len - 1U) / 2U) n = (dst_len - 1U) / 2U;
+    for(i = 0; i < n; ++i) {
+        unsigned char c = (unsigned char)src[i];
+        dst[i * 2U] = hex[c >> 4];
+        dst[i * 2U + 1U] = hex[c & 0x0fU];
+    }
+    dst[n * 2U] = '\0';
+}
+
+static int proxy_hex_value(char c)
+{
+    if(c >= '0' && c <= '9') return c - '0';
+    if(c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if(c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static void proxy_hex_decode(const char *src, char *dst, size_t dst_len)
+{
+    size_t i, n;
+
+    if(!dst || dst_len == 0) return;
+    dst[0] = '\0';
+    if(!src) return;
+    n = strlen(src) / 2U;
+    if(n >= dst_len) n = dst_len - 1U;
+    for(i = 0; i < n; ++i) {
+        int hi = proxy_hex_value(src[i * 2U]);
+        int lo = proxy_hex_value(src[i * 2U + 1U]);
+        if(hi < 0 || lo < 0) {
+            dst[0] = '\0';
+            return;
+        }
+        dst[i] = (char)((hi << 4) | lo);
+    }
+    dst[n] = '\0';
+}
+
+static int proxy_secret_load(char *username, size_t username_len,
+                             char *password, size_t password_len)
+{
+    FILE *fp;
+    char line[192], user_hex[132] = "", pass_hex[132] = "";
+    int have_user = 0, have_pass = 0;
+
+    if(!username || !password || username_len == 0 || password_len == 0) {
+        return -1;
+    }
+    fp = fopen(PROXY_SECRET_FILE, "r");
+    if(!fp) return -1;
+    while(fgets(line, sizeof(line), fp)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        if(strncmp(line, "username=", 9) == 0) {
+            snprintf(user_hex, sizeof(user_hex), "%s", line + 9);
+            have_user = 1;
+        } else if(strncmp(line, "password=", 9) == 0) {
+            snprintf(pass_hex, sizeof(pass_hex), "%s", line + 9);
+            have_pass = 1;
+        }
+    }
+    fclose(fp);
+    if(!have_user || !have_pass) return -1;
+    proxy_hex_decode(user_hex, username, username_len);
+    proxy_hex_decode(pass_hex, password, password_len);
+    return 0;
+}
+
+static int proxy_secret_save(const char *username, const char *password)
+{
+    char user_hex[132], pass_hex[132], temp[sizeof(PROXY_SECRET_FILE) + 24];
+    int fd;
+    FILE *fp;
+
+    (void)mkdir("/root/.config", 0755);
+    (void)mkdir(UI_PREFS_DIR, 0700);
+    (void)chmod(UI_PREFS_DIR, 0700);
+    proxy_hex_encode(username, user_hex, sizeof(user_hex));
+    proxy_hex_encode(password, pass_hex, sizeof(pass_hex));
+    snprintf(temp, sizeof(temp), "%s.tmp.%ld", PROXY_SECRET_FILE,
+             (long)getpid());
+    fd = open(temp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW,
+              0600);
+    if(fd < 0) return -1;
+    (void)fchmod(fd, 0600);
+    fp = fdopen(fd, "w");
+    if(!fp) {
+        close(fd);
+        unlink(temp);
+        return -1;
+    }
+    fprintf(fp, "username=%s\npassword=%s\n", user_hex, pass_hex);
+    if(fflush(fp) != 0 || fsync(fd) != 0 || fclose(fp) != 0) {
+        unlink(temp);
+        return -1;
+    }
+    if(rename(temp, PROXY_SECRET_FILE) != 0) {
+        unlink(temp);
+        return -1;
+    }
+    (void)chmod(PROXY_SECRET_FILE, 0600);
+    return 0;
+}
+
+static void proxy_load_persisted(void)
+{
+    char value[128], username[64] = "", password[64] = "";
+    int valid;
+
+    snprintf(persisted_protocol, sizeof(persisted_protocol), "HTTP");
+    snprintf(persisted_address, sizeof(persisted_address), "proxy.example");
+    snprintf(persisted_port, sizeof(persisted_port), "8080");
+    persisted_username[0] = persisted_password[0] = '\0';
+    ui_prefs_get(PROXY_PREF_PROTOCOL, persisted_protocol,
+                 sizeof(persisted_protocol), persisted_protocol);
+    ui_prefs_get(PROXY_PREF_ADDRESS, persisted_address,
+                 sizeof(persisted_address), persisted_address);
+    ui_prefs_get(PROXY_PREF_PORT, persisted_port,
+                 sizeof(persisted_port), persisted_port);
+    ui_prefs_get(PROXY_PREF_ENABLED, value, sizeof(value), "1");
+    persisted_enabled = atoi(value) != 0;
+    ui_prefs_get(PROXY_PREF_VALID, value, sizeof(value), "0");
+    valid = atoi(value) != 0 && proxy_secret_load(username, sizeof(username),
+                                                   password, sizeof(password)) == 0;
+    if(valid) {
+        snprintf(persisted_username, sizeof(persisted_username), "%s", username);
+        snprintf(persisted_password, sizeof(persisted_password), "%s", password);
+    }
+    persisted_valid = valid != 0;
+}
+
+static int proxy_save_persisted(void)
+{
+    char enabled[4], valid[4];
+
+    if(proxy.saved && proxy_secret_save(proxy.username_value,
+                                        proxy.password_value) != 0) {
+        return -1;
+    }
+    snprintf(enabled, sizeof(enabled), "%d", proxy.enabled ? 1 : 0);
+    snprintf(valid, sizeof(valid), "%d", proxy.saved ? 1 : 0);
+    ui_prefs_set(PROXY_PREF_ENABLED, enabled);
+    ui_prefs_set(PROXY_PREF_VALID, valid);
+    if(proxy.saved) {
+        ui_prefs_set(PROXY_PREF_PROTOCOL, proxy.protocol_value);
+        ui_prefs_set(PROXY_PREF_ADDRESS, proxy.address_value);
+        ui_prefs_set(PROXY_PREF_PORT, proxy.port_value);
+    }
+    return 0;
+}
 
 static void proxy_bubble(lv_obj_t *obj) { if(obj) lv_obj_add_flag(obj, LV_OBJ_FLAG_EVENT_BUBBLE); }
 static lv_obj_t *proxy_label(lv_obj_t *parent,const char *text,int size,uint32_t color)
@@ -40,9 +214,9 @@ static void proxy_set_status(const char *text,uint32_t color)
 }
 static void proxy_mark_update(void)
 {
-    if(!proxy.proxy_mark) return;
-    if(proxy.enabled && proxy.saved) lv_obj_clear_flag(proxy.proxy_mark,LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(proxy.proxy_mark,LV_OBJ_FLAG_HIDDEN);
+    /* The marker is owned by the shared status bar.  Refreshing here keeps it
+     * correct when the page is left immediately after Save or Disable. */
+    app_refresh_status_bar();
 }
 static void proxy_field_style(lv_obj_t *obj, bool accent)
 {
@@ -99,8 +273,17 @@ static bool proxy_valid(void)
 {
     char *end=NULL; long p=strtol(proxy.port_value,&end,10);
     if(!proxy.address_value[0] || !end || *end || p<1 || p>65535) return false;
-    if(proxy.password_value[0] && !proxy.username_value[0]) return false;
+    if((proxy.username_value[0] != '\0') != (proxy.password_value[0] != '\0')) return false;
     return true;
+}
+
+int ui_network_proxy_status_enabled(void)
+{
+    char enabled[8], valid[8];
+
+    ui_prefs_get(PROXY_PREF_ENABLED, enabled, sizeof(enabled), "0");
+    ui_prefs_get(PROXY_PREF_VALID, valid, sizeof(valid), "0");
+    return atoi(enabled) != 0 && atoi(valid) != 0;
 }
 static void proxy_refresh(void)
 {
@@ -114,7 +297,11 @@ static void proxy_refresh(void)
 static void proxy_text_event(lv_event_t *e)
 {
     lv_obj_t *obj=lv_event_get_target(e); if(!proxy.keyboard||!obj) return;
-    lv_keyboard_set_textarea(proxy.keyboard,obj); lv_obj_clear_flag(proxy.keyboard,LV_OBJ_FLAG_HIDDEN); proxy.dirty=true;
+    proxy.physical_keyboard = ui_hardware_tca8418_detected() != 0;
+    lv_keyboard_set_textarea(proxy.keyboard,obj);
+    if(proxy.physical_keyboard) lv_obj_add_flag(proxy.keyboard,LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_clear_flag(proxy.keyboard,LV_OBJ_FLAG_HIDDEN);
+    proxy.dirty=true;
     proxy_set_status(ui_tr("Unsaved draft"),0xF1C778);
 }
 static void proxy_keyboard_event(lv_event_t *e)
@@ -167,8 +354,45 @@ static void proxy_action(lv_event_t *e)
 {
     int action=(int)(intptr_t)lv_event_get_user_data(e);
     if(proxy.keyboard) lv_obj_add_flag(proxy.keyboard,LV_OBJ_FLAG_HIDDEN);
-    if(action==1) { proxy.enabled=!proxy.enabled; proxy.dirty=false; proxy_set_status(proxy.enabled?ui_tr("Unsaved configuration"):"",0xAAB6C4); proxy_refresh(); return; }
-    if(action==2) { proxy_read_fields(); if(!proxy_valid()) { proxy_set_status(ui_tr("Check address, port and username/password"),0xFF8391); return; } proxy.saved=true; proxy.dirty=false; persisted_valid=true; snprintf(persisted_protocol,sizeof(persisted_protocol),"%s",proxy.protocol_value); snprintf(persisted_address,sizeof(persisted_address),"%s",proxy.address_value); snprintf(persisted_port,sizeof(persisted_port),"%s",proxy.port_value); snprintf(persisted_username,sizeof(persisted_username),"%s",proxy.username_value); snprintf(persisted_password,sizeof(persisted_password),"%s",proxy.password_value); snprintf(proxy.saved_protocol,sizeof(proxy.saved_protocol),"%s",proxy.protocol_value); snprintf(proxy.saved_address,sizeof(proxy.saved_address),"%s",proxy.address_value); snprintf(proxy.saved_port,sizeof(proxy.saved_port),"%s",proxy.port_value); snprintf(proxy.saved_username,sizeof(proxy.saved_username),"%s",proxy.username_value); snprintf(proxy.saved_password,sizeof(proxy.saved_password),"%s",proxy.password_value); proxy_set_status(ui_tr("Simulated proxy applied · all device traffic"),0x86E9BA); proxy_mark_update(); return; }
+    if(action==1) {
+        proxy.enabled=!proxy.enabled;
+        proxy.dirty=false;
+        persisted_enabled=proxy.enabled;
+        if(proxy_save_persisted() != 0) {
+            proxy_set_status(ui_tr("Secure settings unavailable"),0xFF8391);
+        }
+        proxy_set_status(proxy.enabled?ui_tr("Unsaved configuration"):"",0xAAB6C4);
+        proxy_refresh();
+        return;
+    }
+    if(action==2) {
+        proxy_read_fields();
+        if(!proxy_valid()) {
+            proxy_set_status(ui_tr("Check address, port and username/password"),0xFF8391);
+            return;
+        }
+        proxy.saved=true;
+        proxy.dirty=false;
+        persisted_valid=true;
+        persisted_enabled=proxy.enabled;
+        snprintf(persisted_protocol,sizeof(persisted_protocol),"%s",proxy.protocol_value);
+        snprintf(persisted_address,sizeof(persisted_address),"%s",proxy.address_value);
+        snprintf(persisted_port,sizeof(persisted_port),"%s",proxy.port_value);
+        snprintf(persisted_username,sizeof(persisted_username),"%s",proxy.username_value);
+        snprintf(persisted_password,sizeof(persisted_password),"%s",proxy.password_value);
+        snprintf(proxy.saved_protocol,sizeof(proxy.saved_protocol),"%s",proxy.protocol_value);
+        snprintf(proxy.saved_address,sizeof(proxy.saved_address),"%s",proxy.address_value);
+        snprintf(proxy.saved_port,sizeof(proxy.saved_port),"%s",proxy.port_value);
+        snprintf(proxy.saved_username,sizeof(proxy.saved_username),"%s",proxy.username_value);
+        snprintf(proxy.saved_password,sizeof(proxy.saved_password),"%s",proxy.password_value);
+        if(proxy_save_persisted() != 0) {
+            proxy_set_status(ui_tr("Secure settings unavailable"),0xFF8391);
+            return;
+        }
+        proxy_set_status(ui_tr("Simulated proxy applied · all device traffic"),0x86E9BA);
+        proxy_mark_update();
+        return;
+    }
     if(action==3) { proxy_read_fields(); proxy_set_status(proxy_valid()?ui_tr("Connection test succeeded locally"):ui_tr("Connection test timed out locally"),proxy_valid()?0x86E9BA:0xFF8391); return; }
     if(action==4) { snprintf(proxy.protocol_value,sizeof(proxy.protocol_value),"HTTP");snprintf(proxy.address_value,sizeof(proxy.address_value),"proxy.example");snprintf(proxy.port_value,sizeof(proxy.port_value),"8080");proxy.username_value[0]=proxy.password_value[0]=0;proxy_load_fields();proxy.dirty=true;proxy_set_status(ui_tr("Defaults restored · unsaved"),0xF1C778); return; }
 }
@@ -194,13 +418,15 @@ void ui_network_proxy_create(lv_obj_t *parent)
 
     proxy=(proxy_state_t){0};
     proxy.root=parent;
-    proxy.enabled=true;
+    proxy_load_persisted();
+    proxy.enabled=persisted_enabled;
     snprintf(proxy.protocol_value,sizeof(proxy.protocol_value),"%s",persisted_valid?persisted_protocol:"HTTPS");
     snprintf(proxy.address_value,sizeof(proxy.address_value),"%s",persisted_valid?persisted_address:"proxy.example");
     snprintf(proxy.port_value,sizeof(proxy.port_value),"%s",persisted_valid?persisted_port:"8080");
-    snprintf(proxy.username_value,sizeof(proxy.username_value),"%s",persisted_valid?persisted_username:"demo");
-    snprintf(proxy.password_value,sizeof(proxy.password_value),"%s",persisted_valid?persisted_password:"demo");
+    snprintf(proxy.username_value,sizeof(proxy.username_value),"%s",persisted_valid?persisted_username:"");
+    snprintf(proxy.password_value,sizeof(proxy.password_value),"%s",persisted_valid?persisted_password:"");
     proxy.saved=persisted_valid;
+    proxy.physical_keyboard=ui_hardware_tca8418_detected() != 0;
 
     proxy.root=lv_obj_create(parent);
     lv_obj_remove_style_all(proxy.root);
@@ -316,12 +542,6 @@ void ui_network_proxy_create(lv_obj_t *parent)
     lv_obj_add_flag(proxy.keyboard,LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_event_cb(proxy.keyboard,proxy_keyboard_event,LV_EVENT_READY,NULL);
     lv_obj_add_event_cb(proxy.keyboard,proxy_keyboard_event,LV_EVENT_CANCEL,NULL); proxy_bubble(proxy.keyboard);
-    lv_obj_t *st=ui_status_bar_obj();
-    if(st) {
-        proxy.proxy_mark=proxy_label(st,"P",14,UI_THEME_HA_ACCENT);
-        lv_obj_set_pos(proxy.proxy_mark,ui_screen_width()-320,18);
-        lv_obj_add_flag(proxy.proxy_mark,LV_OBJ_FLAG_HIDDEN);
-    }
     proxy_seed_samples(); proxy_update_metrics(); proxy_refresh(); proxy.timer=lv_timer_create(proxy_tick,1000,NULL);
 }
 

@@ -12,7 +12,10 @@
 
 #define POWER_MANAGER_LOG "/tmp/k230_power_manager.log"
 #define DISPLAY_TIMEOUT_PREF_KEY "display.timeout_s"
-#define DISPLAY_TIMEOUT_DEFAULT_S 0
+#define DISPLAY_AUTO_OFF_PREF_KEY "display.auto_off"
+#define DISPLAY_TIMEOUT_DEFAULT_S 60
+#define DISPLAY_TIMEOUT_MIN_S 15
+#define DISPLAY_TIMEOUT_MAX_S 3600
 
 typedef struct {
     pthread_mutex_t lock;
@@ -23,6 +26,8 @@ typedef struct {
     uint64_t last_activity_us;
     int timeout_loaded;
     int timeout_s;
+    int auto_off;
+    int locked;
     int screen_off;
     int wake_pending;
     int saved_screen;
@@ -71,6 +76,8 @@ const char *ui_power_manager_state_name(ui_power_state_t state)
         return "ACTIVE";
     case UI_POWER_STATE_IDLE_DIM:
         return "IDLE_DIM";
+    case UI_POWER_STATE_LOCKED:
+        return "LOCKED";
     case UI_POWER_STATE_SCREEN_OFF:
         return "SCREEN_OFF";
     case UI_POWER_STATE_APP_HEAVY:
@@ -91,6 +98,9 @@ static ui_power_state_t pm_derive_state_locked(void)
     }
     if(g_pm.screen_off) {
         return UI_POWER_STATE_SCREEN_OFF;
+    }
+    if(g_pm.locked) {
+        return UI_POWER_STATE_LOCKED;
     }
     if(g_pm.app_heavy_count > 0) {
         return UI_POWER_STATE_APP_HEAVY;
@@ -124,8 +134,7 @@ static void pm_refresh(void)
 
 int ui_power_manager_timeout_valid(int seconds)
 {
-    return seconds == 0 || seconds == 5 || seconds == 10 ||
-           seconds == 30 || seconds == 60;
+    return seconds >= DISPLAY_TIMEOUT_MIN_S && seconds <= DISPLAY_TIMEOUT_MAX_S;
 }
 
 static void pm_load_timeout_locked(void)
@@ -142,6 +151,8 @@ static void pm_load_timeout_locked(void)
         seconds = DISPLAY_TIMEOUT_DEFAULT_S;
     }
     g_pm.timeout_s = seconds;
+    ui_prefs_get(DISPLAY_AUTO_OFF_PREF_KEY, value, sizeof(value), "1");
+    g_pm.auto_off = atoi(value) != 0;
     g_pm.timeout_loaded = 1;
 }
 
@@ -175,21 +186,45 @@ void ui_power_manager_set_timeout_s(int seconds)
     pm_log("TIMEOUT seconds=%d", seconds);
 }
 
+int ui_power_manager_auto_off(void)
+{
+    int enabled;
+
+    pthread_mutex_lock(&g_pm.lock);
+    pm_load_timeout_locked();
+    enabled = g_pm.auto_off;
+    pthread_mutex_unlock(&g_pm.lock);
+    return enabled;
+}
+
+void ui_power_manager_set_auto_off(int enabled)
+{
+    char value[4];
+
+    pthread_mutex_lock(&g_pm.lock);
+    pm_load_timeout_locked();
+    g_pm.auto_off = enabled ? 1 : 0;
+    g_pm.last_activity_us = ui_monotonic_us();
+    if(g_pm.locked) {
+        g_pm.locked = 0;
+        pm_set_state_locked(pm_derive_state_locked(), "auto-off-change");
+    }
+    pthread_mutex_unlock(&g_pm.lock);
+    snprintf(value, sizeof(value), "%d", enabled ? 1 : 0);
+    ui_prefs_set(DISPLAY_AUTO_OFF_PREF_KEY, value);
+    pm_log("AUTO_OFF enabled=%d", enabled ? 1 : 0);
+    pm_refresh();
+}
+
 const char *ui_power_manager_timeout_label(int seconds)
 {
-    switch(seconds) {
-    case 5:
-        return "5 sec";
-    case 10:
-        return "10 sec";
-    case 30:
-        return "30 sec";
-    case 60:
-        return "60 sec";
-    case 0:
-    default:
-        return "Never";
+    static char label[32];
+
+    if(!ui_power_manager_timeout_valid(seconds)) {
+        seconds = DISPLAY_TIMEOUT_DEFAULT_S;
     }
+    snprintf(label, sizeof(label), "%d sec", seconds);
+    return label;
 }
 
 void ui_power_manager_init(ui_power_refresh_cb_t refresh_cb,
@@ -205,6 +240,7 @@ void ui_power_manager_init(ui_power_refresh_cb_t refresh_cb,
     g_pm.wake_pending = 0;
     g_pm.saved_screen = -1;
     g_pm.saved_keyboard = -1;
+    g_pm.locked = 0;
     g_pm.shutdown_fade = 0;
     g_pm.app_heavy_count = 0;
     g_pm.low_power_background_count = 0;
@@ -227,12 +263,20 @@ void ui_power_manager_shutdown(void)
 
 void ui_power_manager_note_activity(void)
 {
+    int was_locked;
+
     pthread_mutex_lock(&g_pm.lock);
+    was_locked = g_pm.locked;
+    g_pm.locked = 0;
     g_pm.last_activity_us = ui_monotonic_us();
     if(g_pm.screen_off && !g_pm.shutdown_fade) {
         g_pm.wake_pending = 1;
     }
+    if(was_locked) {
+        pm_set_state_locked(pm_derive_state_locked(), "unlock-activity");
+    }
     pthread_mutex_unlock(&g_pm.lock);
+    if(was_locked) pm_refresh();
 }
 
 static int pm_restore_from_screen_off(void)
@@ -246,6 +290,7 @@ static int pm_restore_from_screen_off(void)
                ui_hardware_keyboard_backlight_get();
     g_pm.wake_pending = 0;
     g_pm.screen_off = 0;
+    g_pm.locked = 0;
     g_pm.last_activity_us = ui_monotonic_us();
     pm_set_state_locked(pm_derive_state_locked(), "wake");
     pthread_mutex_unlock(&g_pm.lock);
@@ -274,6 +319,7 @@ static int pm_enter_screen_off(const char *reason)
     log_screen = g_pm.saved_screen;
     log_keyboard = g_pm.saved_keyboard;
     g_pm.screen_off = 1;
+    g_pm.locked = 0;
     g_pm.wake_pending = 0;
     pm_set_state_locked(pm_derive_state_locked(), reason);
     pthread_mutex_unlock(&g_pm.lock);
@@ -306,6 +352,7 @@ void ui_power_manager_poll(void)
     int timeout_s;
     int screen_off;
     int shutdown_fade;
+    int auto_off;
     uint64_t now = ui_monotonic_us();
     uint64_t last_activity;
     int should_sleep = 0;
@@ -328,6 +375,7 @@ void ui_power_manager_poll(void)
     last_activity = g_pm.last_activity_us;
     screen_off = g_pm.screen_off;
     shutdown_fade = g_pm.shutdown_fade;
+    auto_off = g_pm.auto_off;
     if(!restore_pending && !screen_off && !shutdown_fade && timeout_s > 0 &&
        now >= last_activity &&
        now - last_activity >= (uint64_t)timeout_s * 1000000ULL) {
@@ -340,8 +388,18 @@ void ui_power_manager_poll(void)
         return;
     }
 
-    if(should_sleep) {
+    if(should_sleep && auto_off) {
         (void)pm_enter_screen_off("timeout");
+    } else if(should_sleep) {
+        pthread_mutex_lock(&g_pm.lock);
+        if(!g_pm.screen_off && !g_pm.shutdown_fade) {
+            g_pm.locked = 1;
+            g_pm.last_activity_us = now;
+            pm_set_state_locked(pm_derive_state_locked(), "timeout-lock");
+        }
+        pthread_mutex_unlock(&g_pm.lock);
+        pm_log("LOCKED reason=timeout");
+        pm_refresh();
     }
 }
 
@@ -363,6 +421,16 @@ int ui_power_manager_screen_off(void)
     screen_off = g_pm.screen_off;
     pthread_mutex_unlock(&g_pm.lock);
     return screen_off;
+}
+
+int ui_power_manager_locked(void)
+{
+    int locked;
+
+    pthread_mutex_lock(&g_pm.lock);
+    locked = g_pm.locked;
+    pthread_mutex_unlock(&g_pm.lock);
+    return locked;
 }
 
 ui_power_state_t ui_power_manager_state(void)

@@ -193,8 +193,9 @@
 #define DISPLAY_ROTATION_PREF_KEY "display.rotation"
 #define DISPLAY_BRIGHTNESS_PREF_KEY "display.brightness"
 #define PAGE_TRANSITION_PREF_KEY "display.page_transition"
-#define DISPLAY_TIMEOUT_DEFAULT_S 0
-#define DISPLAY_TIMEOUT_MODE_COUNT 5
+#define DISPLAY_TIMEOUT_DEFAULT_S 60
+#define DISPLAY_TIMEOUT_MIN_S 15
+#define DISPLAY_TIMEOUT_MAX_S 3600
 #define PREF_AUDIO_OUTPUT "audio.output"
 #define AUDIO_OUTPUT_HEADPHONES "headphones"
 #define AUDIO_OUTPUT_EXTERNAL "external"
@@ -346,10 +347,14 @@ static lv_obj_t *status_lte_x_label;
 static lv_obj_t *status_wifi_item_obj;
 static lv_obj_t *status_wifi_label;
 static lv_obj_t *status_ble_label;
+static lv_obj_t *status_proxy_item_obj;
+static lv_obj_t *status_proxy_label;
 static lv_obj_t *status_battery_shell_obj;
 static lv_obj_t *status_battery_tip_obj;
 static lv_obj_t *status_battery_level_obj;
 static lv_obj_t *status_battery_percent_label;
+static int status_battery_charging_visual;
+static unsigned int status_battery_animation_phase;
 static lv_obj_t *transition_old_page;
 static int page_transition_active;
 static lv_obj_t *time_label;
@@ -455,8 +460,13 @@ static lv_obj_t *display_font_btn[3];
 static lv_obj_t *display_transition_label;
 static lv_obj_t *display_transition_btn[PAGE_TRANSITION_MODE_COUNT];
 static lv_obj_t *display_timeout_label;
-static lv_obj_t *display_timeout_btn[DISPLAY_TIMEOUT_MODE_COUNT];
+static lv_obj_t *display_timeout_edit_btn;
+static lv_obj_t *display_auto_off_switch;
 static lv_obj_t *display_keyboard_auto_rotate_switch;
+static lv_obj_t *screen_lock_overlay;
+static lv_obj_t *screen_lock_clock_label;
+static lv_obj_t *screen_lock_date_label;
+static lv_obj_t *screen_lock_hint_label;
 static lv_display_t *main_display;
 static int32_t motion_bar_travel[MOTION_BAR_COUNT];
 static int32_t motion_bar_x[MOTION_BAR_COUNT];
@@ -772,6 +782,7 @@ static void apply_display_rotation_change(int old_degrees, const char *reason);
 static void show_rotation_startup_cover(lv_display_t *disp);
 static void display_orientation_event_cb(lv_event_t *event);
 static void display_update_orientation_controls(void);
+static void display_update_timeout_controls(void);
 static void page_transition_load_pref(void);
 static int page_transition_enabled(void);
 static void display_update_transition_controls(void);
@@ -799,6 +810,8 @@ static void status_ethernet_draw(lv_event_t *event)
 
 static void status_bar_update(lv_timer_t *timer);
 static void request_fast_refresh(void);
+static void screen_lock_update_geometry(void);
+static void screen_lock_set_visible(int visible);
 static void start_power_key_monitor(void);
 static void stop_power_key_monitor(void);
 static void power_key_shutdown_visual_poll(void);
@@ -1433,6 +1446,53 @@ static const char *display_timeout_label_text(int seconds)
     return ui_power_manager_timeout_label(seconds);
 }
 
+static void display_timeout_submit_cb(const char *text, void *user_data)
+{
+    char *end = NULL;
+    long value;
+
+    (void)user_data;
+    errno = 0;
+    value = text ? strtol(text, &end, 10) : 0;
+    if(errno != 0 || !text || end == text || *end != '\0' ||
+       value < DISPLAY_TIMEOUT_MIN_S || value > DISPLAY_TIMEOUT_MAX_S) {
+        touch_trace_log("DISPLAY_TIMEOUT_EDIT invalid");
+        return;
+    }
+    display_timeout_save_pref((int)value);
+    display_update_timeout_controls();
+    request_fast_refresh();
+}
+
+static void display_timeout_open_editor(lv_event_t *event)
+{
+    char initial[16];
+    ui_input_dialog_config_t config = {0};
+
+    (void)event;
+    display_timeout_load_pref();
+    snprintf(initial, sizeof(initial), "%d", display_timeout_s);
+    config.title = "Lock-screen timeout";
+    config.placeholder = "15-3600 seconds";
+    config.initial_text = initial;
+    config.max_length = 4;
+    config.min_length = 2;
+    config.min_length_text = "Enter 15-3600 seconds";
+    config.submit_cb = display_timeout_submit_cb;
+    config.submit_text = "Save";
+    config.cancel_text = "Cancel";
+    ui_input_dialog_open(&config);
+}
+
+static void display_auto_off_event_cb(lv_event_t *event)
+{
+    lv_obj_t *sw = lv_event_get_target(event);
+
+    ui_power_manager_set_auto_off(sw && lv_obj_has_state(sw, LV_STATE_CHECKED));
+    display_update_timeout_controls();
+    request_fast_refresh();
+}
+
 void app_note_user_activity(void)
 {
     ui_power_manager_note_activity();
@@ -1452,6 +1512,7 @@ static int touch_input_blocked(void)
 static void display_idle_poll(void)
 {
     ui_power_manager_poll();
+    screen_lock_set_visible(ui_power_manager_locked());
 }
 
 static void restart_for_display_orientation(const char *value)
@@ -4267,6 +4328,12 @@ static void update_time_labels(lv_timer_t *timer)
     if(date_label) {
         lv_label_set_text(date_label, date_buf);
     }
+    if(screen_lock_clock_label) {
+        lv_label_set_text(screen_lock_clock_label, time_buf);
+    }
+    if(screen_lock_date_label) {
+        lv_label_set_text(screen_lock_date_label, date_buf);
+    }
 }
 
 static void apply_touch_transform(void)
@@ -4361,6 +4428,7 @@ static void apply_display_orientation(lv_display_t *disp)
         style_fullscreen_root(app_screen);
         apply_ui_stage_transform();
     }
+    screen_lock_update_geometry();
     if(evdev_indev) {
         apply_touch_transform();
     }
@@ -4454,6 +4522,73 @@ static void style_fullscreen_root(lv_obj_t *obj)
     lv_obj_set_style_pad_all(obj, 0, 0);
     lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(obj, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+}
+
+static void screen_lock_update_geometry(void)
+{
+    int width, height;
+
+    if(!screen_lock_overlay || !lv_obj_is_valid(screen_lock_overlay)) return;
+    width = display_logical_width();
+    height = display_logical_height();
+    lv_obj_set_pos(screen_lock_overlay, 0, 0);
+    lv_obj_set_size(screen_lock_overlay, width, height);
+    if(screen_lock_clock_label) {
+        lv_obj_align(screen_lock_clock_label, LV_ALIGN_CENTER, 0,
+                     display_orientation_is_landscape() ? -42 : -58);
+    }
+    if(screen_lock_date_label) {
+        lv_obj_align(screen_lock_date_label, LV_ALIGN_CENTER, 0,
+                     display_orientation_is_landscape() ? 12 : 0);
+    }
+    if(screen_lock_hint_label) {
+        if(display_orientation_is_landscape()) {
+            /* Keep the clock/date group below the status-bar safe margin. */
+            lv_obj_align(screen_lock_hint_label, LV_ALIGN_CENTER, 0, 66);
+        } else {
+            /* Portrait keeps the unlock affordance at the bottom edge. */
+            lv_obj_align(screen_lock_hint_label, LV_ALIGN_BOTTOM_MID, 0, -40);
+        }
+    }
+}
+
+static void screen_lock_wake_event_cb(lv_event_t *event)
+{
+    (void)event;
+    ui_power_manager_note_activity();
+}
+
+static void screen_lock_create(void)
+{
+    if(screen_lock_overlay || !lv_layer_top()) return;
+    screen_lock_overlay = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(screen_lock_overlay);
+    lv_obj_set_style_bg_color(screen_lock_overlay, lv_color_hex(0x05070A), 0);
+    lv_obj_set_style_bg_opa(screen_lock_overlay, LV_OPA_COVER, 0);
+    lv_obj_add_flag(screen_lock_overlay, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(screen_lock_overlay, screen_lock_wake_event_cb,
+                        LV_EVENT_CLICKED, NULL);
+
+    screen_lock_clock_label = label(screen_lock_overlay, "--:--",
+                                    &lv_font_montserrat_48, 0xF2F5F8);
+    screen_lock_date_label = label(screen_lock_overlay, "",
+                                   &lv_font_montserrat_20, 0x9AA4AF);
+    screen_lock_hint_label = label(screen_lock_overlay,
+                                   "Press the power key to wake",
+                                   &lv_font_montserrat_16, 0x8B98A8);
+    screen_lock_update_geometry();
+}
+
+static void screen_lock_set_visible(int visible)
+{
+    if(!screen_lock_overlay || !lv_obj_is_valid(screen_lock_overlay)) return;
+    screen_lock_update_geometry();
+    if(visible) {
+        lv_obj_clear_flag(screen_lock_overlay, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(screen_lock_overlay);
+    } else {
+        lv_obj_add_flag(screen_lock_overlay, LV_OBJ_FLAG_HIDDEN);
+    }
 }
 
 static void apply_ui_stage_transform(void)
@@ -5757,6 +5892,21 @@ static lv_obj_t *status_icon_image_item(lv_obj_t *parent, const char *path,
     return item;
 }
 
+static lv_obj_t *status_proxy_item(lv_obj_t *parent)
+{
+    lv_obj_t *item = lv_obj_create(parent);
+
+    lv_obj_set_size(item, STATUS_BAR_ITEM_W, STATUS_BAR_ITEM_H);
+    lv_obj_set_style_bg_opa(item, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_radius(item, 10, 0);
+    lv_obj_set_style_border_width(item, 0, 0);
+    lv_obj_set_style_pad_all(item, 0, 0);
+    lv_obj_clear_flag(item, LV_OBJ_FLAG_SCROLLABLE);
+    status_proxy_label = label(item, "P", &lv_font_montserrat_16, 0x25C281);
+    lv_obj_center(status_proxy_label);
+    return item;
+}
+
 static void status_audio_set_obj_visible(lv_obj_t *obj, int visible)
 {
     if(!obj || !lv_obj_is_valid(obj)) {
@@ -6031,11 +6181,11 @@ static void *status_battery_probe_thread(void *arg)
     int current_ma = 0;
 
     (void)arg;
-    if(ui_extension_keyboard_base_available() &&
+    if(ui_hardware_bq27220_detected() &&
        ui_bq27220_get_soc_pct(&soc) == 0) {
         available = 1;
     }
-    if(ui_extension_keyboard_base_available()) {
+    if(ui_hardware_bq25896_detected()) {
         (void)ui_bq25896_get_charge_state(&charging, &done);
         if(!charging && available &&
            ui_bq27220_get_current_ma(&current_ma) == 0 &&
@@ -6101,6 +6251,7 @@ static void status_draw_battery_level(int available, int soc,
         color = charge_done ? 0x3DA5FF : 0x25C281;
     }
 
+    status_battery_charging_visual = charging ? 1 : 0;
     if(available) {
         if(soc < 0) {
             soc = 0;
@@ -6123,6 +6274,13 @@ static void status_draw_battery_level(int available, int soc,
     }
     if(status_battery_level_obj && lv_obj_is_valid(status_battery_level_obj)) {
         int height = available ? (soc * 10 + 99) / 100 : 0;
+        if(charging && available) {
+            if(status_battery_animation_phase % 3U == 0U && height < 10) {
+                height++;
+            } else if(status_battery_animation_phase % 3U == 2U && height > 1) {
+                height--;
+            }
+        }
         lv_obj_set_height(status_battery_level_obj, height);
         lv_obj_set_style_bg_color(status_battery_level_obj, lv_color_hex(role), 0);
     }
@@ -6154,6 +6312,15 @@ static void status_update_battery(void)
     status_draw_battery_level(cache_valid && available, soc,
                               cache_valid && charging,
                               cache_valid && charge_done);
+}
+
+static void status_battery_animation_tick(lv_timer_t *timer)
+{
+    (void)timer;
+    if(!status_battery_charging_visual) return;
+    status_battery_animation_phase =
+        (status_battery_animation_phase + 1U) % 6U;
+    status_update_battery();
 }
 
 static void status_set_lte_bars(int level, uint32_t color, int unknown)
@@ -6211,6 +6378,10 @@ static int status_group_width_current(void)
         width += STATUS_BAR_ITEM_W;
         items++;
     }
+    if(ui_network_proxy_status_enabled()) {
+        width += STATUS_BAR_ITEM_W;
+        items++;
+    }
     if(ui_theme_status_icon_enabled("battery")) {
         width += STATUS_BAR_BATTERY_W;
         items++;
@@ -6243,6 +6414,8 @@ static void status_apply_theme_visibility(void)
                                  ui_theme_status_icon_enabled("wifi"));
     status_audio_set_obj_visible(ble_item,
                                  ui_theme_status_icon_enabled("bluetooth"));
+    status_audio_set_obj_visible(status_proxy_item_obj,
+                                 ui_network_proxy_status_enabled());
     status_audio_set_obj_visible(battery_item,
                                  ui_theme_status_icon_enabled("battery"));
 }
@@ -6318,9 +6491,12 @@ static void status_bar_update(lv_timer_t *timer)
     status_set_label_color(status_location_label,
                            status_gps_color());
     status_set_label_color(status_ble_label, status_ble_color());
+    status_set_label_color(status_proxy_label,
+                           ui_network_proxy_status_enabled() ? 0x25C281 : 0x8B949E);
     status_update_audio_route();
     status_update_battery();
     ui_theme_render_end(saved_theme);
+    status_bar_relayout();
 }
 
 static void status_bar_relayout(void)
@@ -6441,6 +6617,7 @@ static void create_status_bar(lv_obj_t *scr)
     lv_obj_add_event_cb(status_wifi_item_obj,status_ethernet_draw,LV_EVENT_DRAW_MAIN,NULL);
     status_icon_image_item(status_group_obj, STATUS_BLUETOOTH_ICON,
                            0x8B949E, LV_SCALE_NONE, &status_ble_label);
+    status_proxy_item_obj = status_proxy_item(status_group_obj);
     status_battery_item(status_group_obj);
 
     status_bar_make_passive(bar);
@@ -7609,21 +7786,19 @@ static void display_update_transition_controls(void)
 
 static void display_update_timeout_controls(void)
 {
-    static const int timeouts[DISPLAY_TIMEOUT_MODE_COUNT] = {5, 10, 30, 60, 0};
-
     display_timeout_load_pref();
     if(display_timeout_label) {
         lv_label_set_text(display_timeout_label,
                           ui_tr(display_timeout_label_text(display_timeout_s)));
         lv_obj_set_style_text_color(display_timeout_label,
-                                    lv_color_hex(display_timeout_s > 0 ?
-                                                 0x25C281 : 0x9AA4AF), 0);
+                                    lv_color_hex(0x25C281), 0);
     }
-
-    for(size_t i = 0; i < DISPLAY_TIMEOUT_MODE_COUNT; i++) {
-        display_style_orientation_button(display_timeout_btn[i],
-                                         display_timeout_s == timeouts[i],
-                                         timeouts[i] == 0 ? 0x9AA4AF : 0x25C281);
+    if(display_auto_off_switch && lv_obj_is_valid(display_auto_off_switch)) {
+        if(ui_power_manager_auto_off()) {
+            lv_obj_add_state(display_auto_off_switch, LV_STATE_CHECKED);
+        } else {
+            lv_obj_clear_state(display_auto_off_switch, LV_STATE_CHECKED);
+        }
     }
 }
 
@@ -7648,15 +7823,6 @@ static void display_keyboard_auto_rotate_event_cb(lv_event_t *event)
     ui_extension_keyboard_set_auto_rotate_enabled(
         sw && lv_obj_has_state(sw, LV_STATE_CHECKED));
     display_update_keyboard_auto_rotate_control();
-    request_fast_refresh();
-}
-
-static void display_timeout_event_cb(lv_event_t *event)
-{
-    int seconds = (int)(intptr_t)lv_event_get_user_data(event);
-
-    display_timeout_save_pref(seconds);
-    display_update_timeout_controls();
     request_fast_refresh();
 }
 
@@ -13596,11 +13762,12 @@ static void cleanup_page_state(void)
     display_font_label = NULL;
     display_transition_label = NULL;
     display_timeout_label = NULL;
+    display_timeout_edit_btn = NULL;
+    display_auto_off_switch = NULL;
     display_keyboard_auto_rotate_switch = NULL;
     memset(display_rotation_btn, 0, sizeof(display_rotation_btn));
     memset(display_font_btn, 0, sizeof(display_font_btn));
     memset(display_transition_btn, 0, sizeof(display_transition_btn));
-    memset(display_timeout_btn, 0, sizeof(display_timeout_btn));
     memset(network_ap_btn, 0, sizeof(network_ap_btn));
     memset(network_ap_title, 0, sizeof(network_ap_title));
     memset(network_ap_meta, 0, sizeof(network_ap_meta));
@@ -13949,45 +14116,32 @@ static void create_display_page(lv_obj_t *scr)
                         (void *)"cover");
     display_update_transition_controls();
 
-    label(panel_card, "Screen timeout", &lv_font_montserrat_22, 0xF2F5F8);
+    label(panel_card, "Screen lock", &lv_font_montserrat_22, 0xF2F5F8);
     lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
                  LV_ALIGN_TOP_LEFT, 0, 1120);
 
+    label(panel_card, "Automatically turn off screen", &lv_font_montserrat_18,
+          0xF2F5F8);
+    lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
+                 LV_ALIGN_TOP_LEFT, 0, 1164);
+    display_auto_off_switch = lv_switch_create(panel_card);
+    lv_obj_set_size(display_auto_off_switch, 72, 38);
+    lv_obj_align(display_auto_off_switch, LV_ALIGN_TOP_RIGHT, 0, 1156);
+    lv_obj_add_event_cb(display_auto_off_switch, display_auto_off_event_cb,
+                        LV_EVENT_VALUE_CHANGED, NULL);
+
     display_timeout_load_pref();
+    label(panel_card, "Lock-screen clock after idle", &lv_font_montserrat_18,
+          0xF2F5F8);
+    lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
+                 LV_ALIGN_TOP_LEFT, 0, 1234);
     display_timeout_label = label(panel_card, display_timeout_label_text(display_timeout_s),
                                   &lv_font_montserrat_18, 0x25C281);
-    lv_obj_align(display_timeout_label, LV_ALIGN_TOP_LEFT, 0, 1158);
-
-    button_w = (content_w - button_gap * 2) / 3;
-    display_timeout_btn[0] = command_button(panel_card, 0, 1218, button_w, "5 sec",
-                                            0x25C281);
-    lv_obj_add_event_cb(display_timeout_btn[0],
-                        display_timeout_event_cb, LV_EVENT_CLICKED,
-                        (void *)(intptr_t)5);
-    display_timeout_btn[1] = command_button(panel_card, button_w + button_gap,
-                                            1218, button_w, "10 sec",
-                                            0x25C281);
-    lv_obj_add_event_cb(display_timeout_btn[1],
-                        display_timeout_event_cb, LV_EVENT_CLICKED,
-                        (void *)(intptr_t)10);
-    display_timeout_btn[2] = command_button(panel_card,
-                                            (button_w + button_gap) * 2,
-                                            1218, button_w, "30 sec",
-                                            0x25C281);
-    lv_obj_add_event_cb(display_timeout_btn[2],
-                        display_timeout_event_cb, LV_EVENT_CLICKED,
-                        (void *)(intptr_t)30);
-    display_timeout_btn[3] = command_button(panel_card, 0, 1284, button_w, "60 sec",
-                                            0x25C281);
-    lv_obj_add_event_cb(display_timeout_btn[3],
-                        display_timeout_event_cb, LV_EVENT_CLICKED,
-                        (void *)(intptr_t)60);
-    display_timeout_btn[4] = command_button(panel_card, button_w + button_gap,
-                                            1284, button_w, "Never",
-                                            0x9AA4AF);
-    lv_obj_add_event_cb(display_timeout_btn[4],
-                        display_timeout_event_cb, LV_EVENT_CLICKED,
-                        (void *)(intptr_t)0);
+    lv_obj_align(display_timeout_label, LV_ALIGN_TOP_LEFT, 0, 1272);
+    display_timeout_edit_btn = command_button(panel_card, content_w - 150, 1252,
+                                              150, "Edit", 0x25C281);
+    lv_obj_add_event_cb(display_timeout_edit_btn, display_timeout_open_editor,
+                        LV_EVENT_CLICKED, NULL);
     display_update_timeout_controls();
 }
 
@@ -15182,9 +15336,12 @@ int main(int argc, char **argv)
     start_power_key_monitor();
 
     render_page(getenv("K230_ONLINE_MUSIC_RESUME_UI") ? PAGE_ONLINE_MUSIC : PAGE_HOME, LV_SCREEN_LOAD_ANIM_NONE, 0);
+    screen_lock_create();
+    screen_lock_set_visible(ui_power_manager_locked());
     unsetenv("K230_ONLINE_MUSIC_RESUME_UI");
     lv_timer_create(update_time_labels, 1000, NULL);
     lv_timer_create(status_bar_update, 3000, NULL);
+    lv_timer_create(status_battery_animation_tick, 500, NULL);
     ui_wifi_autoconnect_start();
 #if K230_PAGE_SMOKE_TEST
     if(getenv("K230_LAYOUT_V4_TEST")) {
