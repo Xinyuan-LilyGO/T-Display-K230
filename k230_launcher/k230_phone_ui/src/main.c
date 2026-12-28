@@ -4808,6 +4808,7 @@ static page_id_t nav_fallback_parent(page_id_t page)
     switch(page) {
     case PAGE_WIFI:
     case PAGE_NETWORK_PROXY:
+    case PAGE_FILE_MANAGER:
     case PAGE_ETHERNET:
     case PAGE_BLE:
     case PAGE_CELLULAR:

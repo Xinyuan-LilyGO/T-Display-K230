@@ -84,7 +84,8 @@ typedef struct {
     lv_obj_t *root, *path, *toolbar, *list, *detail, *sort;
     int directory, selected, sort_mode, visible_count;
     int edge_start_x, edge_start_y;
-    bool edge_tracking;
+    int list_start_x, list_start_y;
+    bool edge_tracking, list_tracking, list_dragged;
 } fm_state_t;
 static fm_state_t fm;
 
@@ -303,6 +304,10 @@ static void fm_detail_close(void)
 static void fm_render(void);
 static void fm_edge_event(lv_event_t *event);
 static void fm_back_event(lv_event_t *event);
+static void fm_item_event(lv_event_t *event);
+static void fm_list_gesture_event(lv_event_t *event);
+
+static void fm_back_event(lv_event_t *event);
 
 static void fm_list_input_event(lv_event_t *event)
 {
@@ -410,6 +415,7 @@ static void fm_sort_event(lv_event_t *event)
 
 static void fm_item_event(lv_event_t *event)
 {
+    if(fm.list_dragged) return;
     int idx = (int)(intptr_t)lv_event_get_user_data(event);
     if(idx == -2) {
         fm.directory = fm_parent(fm.directory);
@@ -471,6 +477,7 @@ static void fm_item_event(lv_event_t *event)
              62, 106, detail_w - 82, detail_h - 180);
 }
 
+
 static void fm_edge_event(lv_event_t *event)
 {
     lv_indev_t *indev = lv_indev_active();
@@ -487,6 +494,40 @@ static void fm_edge_event(lv_event_t *event)
         int dy = point.y - fm.edge_start_y;
         if(abs(dx) > 96 && abs(dx) > abs(dy) * 12 / 10) fm_back_event(NULL);
         fm.edge_tracking = false;
+    }
+}
+
+static void fm_list_gesture_event(lv_event_t *event)
+{
+    lv_indev_t *indev = lv_indev_active();
+    if(!indev) return;
+    lv_point_t point;
+    lv_indev_get_point(indev, &point);
+    lv_event_code_t code = lv_event_get_code(event);
+    if(code == LV_EVENT_PRESSED) {
+        fm.list_tracking = true;
+        fm.list_dragged = false;
+        fm.list_start_x = point.x;
+        fm.list_start_y = point.y;
+        return;
+    }
+    if(!fm.list_tracking) return;
+    if(code == LV_EVENT_PRESSING) {
+        int dx = point.x - fm.list_start_x;
+        int dy = point.y - fm.list_start_y;
+        /* A 12 px slop separates a deliberate row short-press from a list
+         * drag.  LVGL keeps ownership of the vertical scroll after this
+         * threshold and rows never open during the drag. */
+        if(abs(dx) > 12 || abs(dy) > 12) fm.list_dragged = true;
+        return;
+    }
+    if(code == LV_EVENT_PRESS_LOST) {
+        fm.list_tracking = false;
+        fm.list_dragged = true;
+    } else if(code == LV_EVENT_RELEASED) {
+        /* Keep list_dragged set through LV_EVENT_CLICKED so a dragged row
+         * cannot be activated by event bubbling.  The next PRESSED resets it. */
+        fm.list_tracking = false;
     }
 }
 
@@ -583,7 +624,14 @@ static void fm_render(void)
         int list_y = content_top;
         int list_h = path_y - list_y - 8;
         fm.list = fm_scroll_area(fm.root, list_x, list_y, list_w, list_h);
-        lv_obj_add_event_cb(fm.list, fm_list_input_event, LV_EVENT_PRESSED, NULL);
+        lv_obj_add_event_cb(fm.list, fm_edge_event, LV_EVENT_PRESSED, NULL);
+        lv_obj_add_event_cb(fm.list, fm_edge_event, LV_EVENT_RELEASED, NULL);
+        lv_obj_add_event_cb(fm.list, fm_edge_event, LV_EVENT_PRESS_LOST, NULL);
+        lv_obj_add_event_cb(fm.list, fm_list_gesture_event, LV_EVENT_PRESSED, NULL);
+        lv_obj_add_event_cb(fm.list, fm_list_gesture_event, LV_EVENT_PRESSING, NULL);
+        lv_obj_add_event_cb(fm.list, fm_list_gesture_event, LV_EVENT_RELEASED, NULL);
+        lv_obj_add_event_cb(fm.list, fm_list_gesture_event, LV_EVENT_PRESS_LOST, NULL);
+        fm_bubble(fm.list);
         int count = 0;
         for(int i = 0; i < FM_ENTRY_COUNT; ++i)
             if(entries[i].parent == fm.directory) fm_order[count++] = i;
@@ -609,6 +657,7 @@ static void fm_render(void)
             lv_obj_set_style_bg_opa(up, LV_OPA_COVER, 0);
             lv_obj_set_style_radius(up, 8, 0);
             lv_obj_add_flag(up, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(up, fm_item_event, LV_EVENT_CLICKED, (void *)(intptr_t)-2);
             fm_icon(up, &fm387_folder_open_28, 0xAAB6C4, 12, 13, 28);
             fm_label(up, "..", &lv_font_montserrat_16, 0xF2F5F8,
                      52, 16, list_w - 90, 22);
@@ -627,6 +676,7 @@ static void fm_render(void)
             lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
             lv_obj_set_style_radius(row, 8, 0);
             lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(row, fm_item_event, LV_EVENT_CLICKED, (void *)(intptr_t)idx);
             fm_icon(row, fm_asset(idx, entries[idx].kind),
                     fm_kind_color(entries[idx].kind), 12, 13, 28);
             int name_w = row_w - 52 - 176 - 24;
@@ -665,7 +715,14 @@ static void fm_render(void)
     int list_y = sort_y + 48;
     int list_h = path_y - list_y - 8;
     fm.list = fm_scroll_area(fm.root, margin, list_y, list_w, list_h);
-    lv_obj_add_event_cb(fm.list, fm_list_input_event, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(fm.list, fm_edge_event, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(fm.list, fm_edge_event, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(fm.list, fm_edge_event, LV_EVENT_PRESS_LOST, NULL);
+    lv_obj_add_event_cb(fm.list, fm_list_gesture_event, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(fm.list, fm_list_gesture_event, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(fm.list, fm_list_gesture_event, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(fm.list, fm_list_gesture_event, LV_EVENT_PRESS_LOST, NULL);
+    fm_bubble(fm.list);
     int count = 0;
     for(int i = 0; i < FM_ENTRY_COUNT; ++i)
         if(entries[i].parent == fm.directory) fm_order[count++] = i;
@@ -682,6 +739,7 @@ static void fm_render(void)
         lv_obj_set_style_bg_opa(up, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(up, 8, 0);
         lv_obj_add_flag(up, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(up, fm_item_event, LV_EVENT_CLICKED, (void *)(intptr_t)-2);
         fm_icon(up, &fm387_folder_open_28, 0xAAB6C4, 12, (row_h - 28) / 2, 28);
         fm_label(up, "..", &lv_font_montserrat_18, 0xF2F5F8,
                  52, 18, list_w - 92, 24);
@@ -709,6 +767,7 @@ static void fm_render(void)
             lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
             lv_obj_set_style_radius(row, 8, 0);
             lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(row, fm_item_event, LV_EVENT_CLICKED, (void *)(intptr_t)idx);
             fm_icon(row, fm_asset(idx, entries[idx].kind),
                     fm_kind_color(entries[idx].kind), 12, (row_h - 28) / 2, 28);
             lv_obj_t *name = fm_label(row, entries[idx].name,

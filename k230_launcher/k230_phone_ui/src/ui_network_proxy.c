@@ -227,7 +227,56 @@ static void proxy_field_style(lv_obj_t *obj, bool accent)
     lv_obj_set_style_border_width(obj,1,0);
     lv_obj_set_style_radius(obj,8,0);
     lv_obj_set_style_text_color(obj,ui_theme_map_color(UI_THEME_HA_INK,1),0);
+    /* Keep a stable 44 px control box and center the one-line caption.  The
+     * extra vertical padding also leaves a touch target larger than the glyph. */
     lv_obj_set_style_pad_left(obj,12,0); lv_obj_set_style_pad_right(obj,12,0);
+    lv_obj_set_style_pad_top(obj,8,0); lv_obj_set_style_pad_bottom(obj,8,0);
+}
+static void proxy_style_dropdown_popup(lv_obj_t *dropdown)
+{
+    lv_obj_t *list;
+    const lv_font_t *font;
+    int row_height = 52;
+    int font_height;
+    int line_space;
+    int row_pad;
+
+    if(!dropdown) return;
+    list = lv_dropdown_get_list(dropdown);
+    if(!list) return;
+    /* The native list gets a scrollbar for long option strings.  Three short
+     * protocols fit in the popup, so the bar only steals touch width and can
+     * make the caption appear to move when the popup opens. */
+    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_scroll_dir(list, LV_DIR_VER);
+    lv_obj_set_style_width(list, lv_obj_get_width(dropdown), 0);
+    lv_obj_set_style_max_width(list, lv_obj_get_width(dropdown), 0);
+    lv_obj_set_style_max_height(list, ui_screen_height() / 2, 0);
+    font = ui_font_for_text("Protocol", &lv_font_montserrat_16);
+    font_height = lv_font_get_line_height(font);
+    line_space = row_height - font_height;
+    row_pad = line_space / 2;
+    lv_obj_set_style_pad_top(list, row_pad, 0);
+    lv_obj_set_style_pad_bottom(list, row_pad, 0);
+    lv_obj_set_style_pad_left(list, 12, 0);
+    lv_obj_set_style_pad_right(list, 12, 0);
+    lv_obj_set_style_pad_row(list, 0, 0);
+    lv_obj_set_style_text_line_space(list, line_space, 0);
+    lv_obj_set_style_text_font(list, font, 0);
+    lv_obj_set_style_bg_color(list, ui_theme_map_color(UI_THEME_HA_SURFACE, 0), 0);
+    lv_obj_set_style_text_color(list, ui_theme_map_color(UI_THEME_HA_INK, 1), 0);
+    lv_obj_set_style_bg_color(list, ui_theme_map_color(UI_THEME_HA_ACCENT, 0), LV_PART_SELECTED | LV_STATE_CHECKED);
+    lv_obj_set_style_text_color(list, ui_theme_map_color(UI_THEME_HA_BG, 0), LV_PART_SELECTED | LV_STATE_CHECKED);
+
+    /* The native dropdown uses one label with newline-separated options.
+     * Center each glyph in a 52 px hit row by splitting the remaining row
+     * height between the line spacing and popup padding. */
+    lv_obj_set_style_text_line_space(list, line_space,
+                                     LV_PART_SELECTED | LV_STATE_CHECKED);
+}
+static void proxy_dropdown_event(lv_event_t *e)
+{
+    proxy_style_dropdown_popup(lv_event_get_target(e));
 }
 static void proxy_switch_style(void)
 {
@@ -409,12 +458,17 @@ void ui_network_proxy_create(lv_obj_t *parent)
     bool land=width>height;
     int x=ui_page_panel_x(), w=ui_page_panel_width();
     int content_h=height-top, margin=land?18:12, gap=18;
-    int rail_w=land?(w>=900?390:(w-gap)/3):w;
+    /* Landscape deliberately gives the settings rail and traffic chart equal
+     * weight.  A short landscape viewport scrolls vertically while retaining
+     * the two columns, so every form action remains reachable on phones. */
+    int rail_w=land?(w-gap)/2:w;
     int graph_w=land?w-rail_w-gap:w;
     int graph_x=land?x+rail_w+gap:x;
-    int graph_y=margin, graph_h=land?content_h-margin*2:440;
+    int short_land=land && content_h < 500;
+    int compact_land=land && (w-gap)/2 < 300;
+    int graph_y=margin, graph_h=land?(short_land?320:content_h-margin*2):440;
     int rail_y=land?margin:graph_y+graph_h+gap;
-    int rail_h=land?content_h-margin*2:660;
+    int rail_h=land?(short_land?(compact_land?540:470):content_h-margin*2):660;
 
     proxy=(proxy_state_t){0};
     proxy.root=parent;
@@ -432,7 +486,8 @@ void ui_network_proxy_create(lv_obj_t *parent)
     lv_obj_remove_style_all(proxy.root);
     lv_obj_set_pos(proxy.root,0,top);
     lv_obj_set_size(proxy.root,width,content_h);
-    lv_obj_set_scroll_dir(proxy.root,land?LV_DIR_NONE:LV_DIR_VER);
+    lv_obj_set_scroll_dir(proxy.root,land && !short_land?LV_DIR_NONE:LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(proxy.root, LV_SCROLLBAR_MODE_OFF);
     lv_obj_add_flag(proxy.root,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(proxy.root,proxy_edge,LV_EVENT_PRESSED,NULL);
     lv_obj_add_event_cb(proxy.root,proxy_edge,LV_EVENT_RELEASED,NULL);
@@ -495,25 +550,25 @@ void ui_network_proxy_create(lv_obj_t *parent)
     lv_obj_t *pass_label=proxy_label(proxy.details,ui_tr("Password"),12,UI_THEME_HA_MUTED);
     (void)proto_label; (void)port_label; (void)address_label; (void)user_label; (void)pass_label;
     int colw=(inner_w-12)/2;
-    const int label_h=18, label_gap=9;
-    const int field_h=44;
-    const int field_after_label = label_h + label_gap;
     if(land) {
-        lv_obj_set_pos(proto_label,0,24); lv_obj_set_pos(port_label,colw+12,24);
-        lv_obj_set_pos(address_label,0,86); lv_obj_set_pos(user_label,0,148); lv_obj_set_pos(pass_label,colw+12,148);
+        lv_obj_set_pos(proto_label,0,20); lv_obj_set_pos(port_label,colw+12,20);
+        lv_obj_set_pos(address_label,0,88); lv_obj_set_pos(user_label,0,156); lv_obj_set_pos(pass_label,colw+12,156);
     } else {
-        lv_obj_set_pos(proto_label,0,24); lv_obj_set_pos(address_label,0,86); lv_obj_set_pos(port_label,0,148);
-        lv_obj_set_pos(user_label,0,210); lv_obj_set_pos(pass_label,0,272);
+        lv_obj_set_pos(proto_label,0,20); lv_obj_set_pos(address_label,0,88); lv_obj_set_pos(port_label,0,156);
+        lv_obj_set_pos(user_label,0,224); lv_obj_set_pos(pass_label,0,292);
     }
     proxy.protocol=lv_dropdown_create(proxy.details);
     lv_dropdown_set_options(proxy.protocol,"HTTP\nHTTPS\nSOCKS5"); proxy_field_style(proxy.protocol,true);
-    lv_obj_set_pos(proxy.protocol,0,land?38:38); lv_obj_set_size(proxy.protocol,land?colw:inner_w,44); proxy_bubble(proxy.protocol);
+    lv_obj_set_pos(proxy.protocol,0,land?44:44); lv_obj_set_size(proxy.protocol,land?colw:inner_w,44); proxy_bubble(proxy.protocol);
+    lv_obj_add_event_cb(proxy.protocol,proxy_dropdown_event,LV_EVENT_CLICKED,NULL);
+    lv_obj_add_event_cb(proxy.protocol,proxy_dropdown_event,LV_EVENT_READY,NULL);
+    lv_obj_add_event_cb(proxy.protocol,proxy_dropdown_event,LV_EVENT_VALUE_CHANGED,NULL);
     proxy.address=lv_textarea_create(proxy.details); proxy.port=lv_textarea_create(proxy.details);
     proxy.username=lv_textarea_create(proxy.details); proxy.password=lv_textarea_create(proxy.details);
     lv_obj_t *fields[]={proxy.address,proxy.port,proxy.username,proxy.password};
     const char *ph[]={ui_tr("Proxy address"),ui_tr("Port 1-65535"),ui_tr("Optional username"),ui_tr("Password (masked)")};
     int fx[]={0,land?colw+12:0,0,land?colw+12:0};
-    int fy[]={land?86+field_after_label:86+field_after_label,land?24+field_after_label:148+field_after_label,land?148+field_after_label:210+field_after_label,land?148+field_after_label:272+field_after_label};
+    int fy[]={land?112:112,land?44:180,land?180:248,land?180:316};
     int fw[]={land?inner_w:inner_w,land?colw:inner_w,land?colw:inner_w,land?colw:inner_w};
     for(int i=0;i<4;++i) {
         lv_textarea_set_one_line(fields[i],true); lv_textarea_set_placeholder_text(fields[i],ph[i]);
@@ -524,11 +579,14 @@ void ui_network_proxy_create(lv_obj_t *parent)
         proxy_field_style(fields[i],false); proxy_bubble(fields[i]);
     }
     proxy_load_fields();
-    int by=land?226+9:350+9;
-    int bw=land?(inner_w-24)/3:(inner_w-12)/2;
+    proxy_style_dropdown_popup(proxy.protocol);
+    int by=land?238:382;
+    int bw=land ? (compact_land ? (inner_w-12)/2 : (inner_w-24)/3) : (inner_w-12)/2;
     proxy.test=ui_command_button(proxy.details,0,by,bw,ui_tr("Test"),UI_THEME_HA_INK);
     proxy.apply=ui_command_button(proxy.details,land?bw+12:bw+12,by,bw,land?ui_tr("Save"):ui_tr("Save configuration"),UI_THEME_HA_ACCENT);
-    proxy.reset=ui_command_button(proxy.details,land?2*(bw+12):0,land?by:by+68,bw,ui_tr("Reset fields"),UI_THEME_HA_INK);
+    proxy.reset=ui_command_button(proxy.details,land?(compact_land?0:2*(bw+12)):0,
+                                  land?(compact_land?by+68:by):by+68,bw,
+                                  ui_tr("Reset fields"),UI_THEME_HA_INK);
     lv_obj_set_size(proxy.test,bw,54); lv_obj_set_size(proxy.apply,bw,54); lv_obj_set_size(proxy.reset,bw,54);
     lv_obj_add_event_cb(proxy.test,proxy_action,LV_EVENT_CLICKED,(void *)(intptr_t)3);
     lv_obj_add_event_cb(proxy.apply,proxy_action,LV_EVENT_CLICKED,(void *)(intptr_t)2);
@@ -546,9 +604,17 @@ void ui_network_proxy_create(lv_obj_t *parent)
 }
 
 EMSCRIPTEN_KEEPALIVE int network_proxy_observe(int field,int index){
-    if(field==0)return proxy.enabled?1:0; if(field==1)return proxy.saved?1:0; if(field==2)return proxy.dirty?1:0;
-    if(field==3)return proxy_valid()?1:0; if(field==4)return (int)proxy.tick; if(field==5)return 0;
-    if(field==6 && index>=0 && index<60)return (int)lroundf(proxy.down_samples[index]*100.0f);
-    if(field==7 && index>=0 && index<60)return (int)lroundf(proxy.up_samples[index]*100.0f);
-    if(field==8)return (int)lroundf(proxy.down_peak*100.0f); if(field==9)return (int)lroundf(proxy.up_peak*100.0f); return -1;
+    if(field==0) return proxy.enabled ? 1 : 0;
+    if(field==1) return proxy.saved ? 1 : 0;
+    if(field==2) return proxy.dirty ? 1 : 0;
+    if(field==3) return proxy_valid() ? 1 : 0;
+    if(field==4) return (int)proxy.tick;
+    if(field==5) return 0;
+    if(field==6 && index>=0 && index<60)
+        return (int)lroundf(proxy.down_samples[index]*100.0f);
+    if(field==7 && index>=0 && index<60)
+        return (int)lroundf(proxy.up_samples[index]*100.0f);
+    if(field==8) return (int)lroundf(proxy.down_peak*100.0f);
+    if(field==9) return (int)lroundf(proxy.up_peak*100.0f);
+    return -1;
 }
