@@ -52,6 +52,7 @@ typedef struct {
     bool daylight_valid;
     bool edge_tracking;
     bool edge_cancel_click;
+    bool edge_back_pending;
     int edge_start_x, edge_start_y;
     fish_state_t fish[FISH_COUNT];
     food_particle_t food[FOOD_MAX];
@@ -67,7 +68,30 @@ typedef struct {
 typedef struct { float x, y; } point_t;
 
 static aquarium_t tank;
+/* LVGL can finish dispatching the input event that started a page change
+ * after app_nav_back() returns.  Keep lifecycle state outside tank because
+ * cleanup deliberately clears that structure. */
+static unsigned aquarium_generation;
+static bool aquarium_closing;
 static const float fish_sizes[FISH_COUNT]={.126f,.165f,.107f,.189f,.138f,.119f,.181f};
+
+static bool aquarium_is_active(void)
+{
+    return !aquarium_closing && tank.tank != NULL;
+}
+
+static bool aquarium_event_is_current(lv_event_t *event)
+{
+    return event != NULL && aquarium_is_active() &&
+           lv_event_get_target(event) == tank.tank;
+}
+
+static bool aquarium_timer_is_current(const lv_timer_t *timer)
+{
+    return timer != NULL && aquarium_is_active() && timer == tank.timer &&
+           (unsigned)(uintptr_t)lv_timer_get_user_data((lv_timer_t *)timer) ==
+               aquarium_generation;
+}
 
 static int browser_hour(void)
 {
@@ -342,6 +366,7 @@ static void draw_fish(const view_t *v, int index)
 
 static void draw(lv_event_t *event)
 {
+    if(!aquarium_event_is_current(event)) return;
     view_t v={.layer=lv_event_get_layer(event),.time=tank.tick*(STEP_MS/1000.f)};
     lv_obj_get_coords(tank.tank,&v.area); v.w=lv_area_get_width(&v.area); v.h=lv_area_get_height(&v.area);
     v.scale=LV_MIN(v.w,v.h); water(&v); bed(&v); bubbles(&v); feed_particles(&v);
@@ -474,7 +499,8 @@ static void move_food_particles(float dt)
 
 static void step(lv_timer_t *timer)
 {
-    (void)timer; ++tank.tick; update_daylight();
+    if(!aquarium_timer_is_current(timer)) return;
+    ++tank.tick; update_daylight();
     const float dt=STEP_MS/1000.f;
     move_food_particles(dt);
     for(int i=0;i<FISH_COUNT;++i) {
@@ -532,24 +558,46 @@ static void step(lv_timer_t *timer)
     if(tank.tank) lv_obj_invalidate(tank.tank);
 }
 
+static void aquarium_edge_back_async(void *user_data)
+{
+    unsigned generation=(unsigned)(uintptr_t)user_data;
+    if(!aquarium_is_active() || generation != aquarium_generation) return;
+    tank.edge_back_pending=false;
+    tank.edge_cancel_click=true;
+    app_nav_back();
+}
+
 static void edge_event(lv_event_t *event)
 {
+    if(!aquarium_event_is_current(event)) return;
     lv_event_code_t code=lv_event_get_code(event); lv_indev_t *indev=lv_indev_active();
     if(!indev) return; lv_point_t p; lv_indev_get_point(indev,&p);
     if(code==LV_EVENT_PRESSED) {
+        if(tank.edge_back_pending) return;
         tank.edge_cancel_click=false;
         tank.edge_tracking=(p.x<=56 || p.x>=ui_screen_width()-56);
         tank.edge_start_x=p.x; tank.edge_start_y=p.y;
     } else if((code==LV_EVENT_RELEASED || code==LV_EVENT_PRESS_LOST) && tank.edge_tracking) {
         int dx=p.x-tank.edge_start_x, dy=p.y-tank.edge_start_y;
-        if(abs(dx)>96 && abs(dx)>abs(dy)*12/10) { app_nav_back(); tank.edge_cancel_click=true; }
         tank.edge_tracking=false;
+        if(code==LV_EVENT_RELEASED && abs(dx)>96 && abs(dx)>abs(dy)*12/10 &&
+           !tank.edge_back_pending) {
+            /* Do not destroy the event target while LVGL is still dispatching
+             * RELEASED and the CLICKED generated from the same input sample.
+             * feed() consumes edge_cancel_click, then this async callback
+             * changes page after the current dispatch has unwound. */
+            tank.edge_cancel_click=true;
+            tank.edge_back_pending=true;
+            lv_async_call(aquarium_edge_back_async,
+                          (void *)(uintptr_t)aquarium_generation);
+        }
     }
 }
 
 static void feed(lv_event_t *event)
 {
     (void)event;
+    if(!aquarium_event_is_current(event)) return;
     if(tank.edge_tracking || tank.edge_cancel_click) { tank.edge_cancel_click=false; return; }
     lv_indev_t *indev=lv_indev_active(); if(!indev) return;
     lv_point_t p; lv_area_t area; lv_indev_get_point(indev,&p); lv_obj_get_coords(tank.tank,&area);
@@ -575,7 +623,19 @@ static void feed(lv_event_t *event)
 
 void ui_aquarium_cleanup(void)
 {
-    if(tank.timer) lv_timer_delete(tank.timer); tank=(aquarium_t){0};
+    if(aquarium_closing && tank.timer == NULL && tank.tank == NULL) return;
+    /* Publish the inactive state before touching LVGL.  A timer or event
+     * callback that is already queued can therefore only return, even if it
+     * runs after the timer is deleted or while the old object is being
+     * removed from its parent. */
+    aquarium_closing=true;
+    tank.edge_tracking=false;
+    tank.edge_cancel_click=true;
+    lv_timer_t *timer=tank.timer;
+    tank.timer=NULL;
+    tank.tank=NULL;
+    if(timer) lv_timer_delete(timer);
+    tank=(aquarium_t){0};
 }
 
 static void leave(lv_event_t *event) { (void)event; ui_aquarium_cleanup(); }
@@ -583,6 +643,9 @@ static void leave(lv_event_t *event) { (void)event; ui_aquarium_cleanup(); }
 void ui_aquarium_create(lv_obj_t *parent)
 {
     int top=54, width=ui_screen_width(), height=ui_screen_height();
+    ui_aquarium_cleanup();
+    if(++aquarium_generation == 0) aquarium_generation=1;
+    aquarium_closing=false;
     tank=(aquarium_t){0}; init_fish(); tank.night=browser_night(); tank.daylight_valid=true;
     tank.tank=lv_obj_create(parent); lv_obj_remove_style_all(tank.tank);
     lv_obj_remove_flag(tank.tank,LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(tank.tank,LV_OBJ_FLAG_CLICKABLE);
@@ -593,13 +656,15 @@ void ui_aquarium_create(lv_obj_t *parent)
     lv_obj_add_event_cb(tank.tank,edge_event,LV_EVENT_RELEASED,NULL);
     lv_obj_add_event_cb(tank.tank,edge_event,LV_EVENT_PRESS_LOST,NULL);
     lv_obj_add_event_cb(tank.tank,leave,LV_EVENT_DELETE,NULL);
-    tank.timer=lv_timer_create(step,STEP_MS,NULL); lv_obj_invalidate(tank.tank);
+    tank.timer=lv_timer_create(step,STEP_MS,
+                               (void *)(uintptr_t)aquarium_generation);
+    lv_obj_invalidate(tank.tank);
 }
 
 /* Read-only observation fields for deterministic browser smoke. */
 int aquarium_observe(int field, int index)
 {
-    if(!tank.tank) return -1;
+    if(!aquarium_is_active()) return -1;
     if(field==0) return (int)tank.tick;
     if(field==1) return tank.night ? 1 : 0;
     if(field==2) return active_food_count();

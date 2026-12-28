@@ -234,6 +234,8 @@ set(K230_PHONE_UI_SOURCES
     ui_i18n.c
     ui_input.c
     ui_power_manager.c
+    fonts/lv_font_lock_clock_180.c
+    fonts/lv_font_lock_clock_240.c
     ui_nrf52840_manager.c
     ui_nrf9151_manager.c
     ui_nrf9151_version_parser.c

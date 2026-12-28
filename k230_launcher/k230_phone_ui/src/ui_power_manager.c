@@ -5,6 +5,8 @@
 #include "ui_prefs.h"
 
 #include <pthread.h>
+#include <errno.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -13,9 +15,12 @@
 #define POWER_MANAGER_LOG "/tmp/k230_power_manager.log"
 #define DISPLAY_TIMEOUT_PREF_KEY "display.timeout_s"
 #define DISPLAY_AUTO_OFF_PREF_KEY "display.auto_off"
-#define DISPLAY_TIMEOUT_DEFAULT_S 60
-#define DISPLAY_TIMEOUT_MIN_S 15
-#define DISPLAY_TIMEOUT_MAX_S 3600
+#define DISPLAY_TIMEOUT_DEFAULT_S 0
+#define DISPLAY_TIMEOUT_MODE_COUNT 5
+
+static const int display_timeout_presets[DISPLAY_TIMEOUT_MODE_COUNT] = {
+    5, 10, 30, 60, 0,
+};
 
 typedef struct {
     pthread_mutex_t lock;
@@ -134,26 +139,65 @@ static void pm_refresh(void)
 
 int ui_power_manager_timeout_valid(int seconds)
 {
-    return seconds >= DISPLAY_TIMEOUT_MIN_S && seconds <= DISPLAY_TIMEOUT_MAX_S;
+    for(size_t i = 0; i < DISPLAY_TIMEOUT_MODE_COUNT; i++) {
+        if(seconds == display_timeout_presets[i]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int pm_migrate_timeout_value(int seconds)
+{
+    /* Keep supported presets unchanged and map values written by the
+     * temporary 15-3600 second editor to the closest supported preset. */
+    if(ui_power_manager_timeout_valid(seconds)) {
+        return seconds;
+    }
+    if(seconds < 15 || seconds > 3600) {
+        return DISPLAY_TIMEOUT_DEFAULT_S;
+    }
+    if(seconds <= 19) {
+        return 10;
+    }
+    if(seconds <= 44) {
+        return 30;
+    }
+    return 60;
 }
 
 static void pm_load_timeout_locked(void)
 {
     char value[16];
-    int seconds;
+    char *end = NULL;
+    long parsed;
+    int seconds = DISPLAY_TIMEOUT_DEFAULT_S;
+    int migrated = 0;
 
     if(g_pm.timeout_loaded) {
         return;
     }
-    ui_prefs_get(DISPLAY_TIMEOUT_PREF_KEY, value, sizeof(value), "0");
-    seconds = atoi(value);
-    if(!ui_power_manager_timeout_valid(seconds)) {
-        seconds = DISPLAY_TIMEOUT_DEFAULT_S;
+    if(ui_prefs_get(DISPLAY_TIMEOUT_PREF_KEY, value, sizeof(value), "") == 0 &&
+       value[0]) {
+        errno = 0;
+        parsed = strtol(value, &end, 10);
+        if(errno == 0 && end != value && *end == '\0' &&
+           parsed >= 0 && parsed <= INT_MAX) {
+            seconds = pm_migrate_timeout_value((int)parsed);
+            migrated = seconds != (int)parsed;
+        } else {
+            migrated = 1;
+        }
     }
     g_pm.timeout_s = seconds;
     ui_prefs_get(DISPLAY_AUTO_OFF_PREF_KEY, value, sizeof(value), "1");
     g_pm.auto_off = atoi(value) != 0;
     g_pm.timeout_loaded = 1;
+    if(migrated) {
+        snprintf(value, sizeof(value), "%d", seconds);
+        ui_prefs_set(DISPLAY_TIMEOUT_PREF_KEY, value);
+        pm_log("TIMEOUT_MIGRATED value=%s seconds=%d", value, seconds);
+    }
 }
 
 int ui_power_manager_timeout_s(void)
@@ -222,6 +266,9 @@ const char *ui_power_manager_timeout_label(int seconds)
 
     if(!ui_power_manager_timeout_valid(seconds)) {
         seconds = DISPLAY_TIMEOUT_DEFAULT_S;
+    }
+    if(seconds == 0) {
+        return "Never";
     }
     snprintf(label, sizeof(label), "%d sec", seconds);
     return label;
@@ -333,12 +380,18 @@ static int pm_enter_screen_off(const char *reason)
 
 void ui_power_manager_toggle_screen_from_key(void)
 {
+    int locked;
     int screen_off;
 
     pthread_mutex_lock(&g_pm.lock);
+    locked = g_pm.locked;
     screen_off = g_pm.screen_off;
     pthread_mutex_unlock(&g_pm.lock);
 
+    if(locked) {
+        ui_power_manager_note_activity();
+        return;
+    }
     if(screen_off) {
         (void)pm_restore_from_screen_off();
     } else {
@@ -353,6 +406,10 @@ void ui_power_manager_poll(void)
     int screen_off;
     int shutdown_fade;
     int auto_off;
+    /* The lock-screen clock overlay is always created by main.c in this
+     * build. A finite timeout must therefore preserve the backlight and
+     * transition to LOCKED regardless of the auto_off preference. */
+    const int lock_clock_enabled = 1;
     uint64_t now = ui_monotonic_us();
     uint64_t last_activity;
     int should_sleep = 0;
@@ -388,7 +445,22 @@ void ui_power_manager_poll(void)
         return;
     }
 
-    if(should_sleep && auto_off) {
+    if(should_sleep && lock_clock_enabled) {
+        /* Keep the panel lit so the large clock remains visible. The
+         * auto_off preference continues to be persisted and exposed in
+         * Screen Settings, but it must not call hardware screen-off while
+         * the lock-screen clock is enabled. */
+        pthread_mutex_lock(&g_pm.lock);
+        if(!g_pm.screen_off && !g_pm.shutdown_fade) {
+            g_pm.locked = 1;
+            g_pm.last_activity_us = now;
+            pm_set_state_locked(pm_derive_state_locked(), "timeout-lock-clock");
+        }
+        pthread_mutex_unlock(&g_pm.lock);
+        pm_log("LOCKED reason=timeout lock_clock=1 auto_off=%d backlight=hold",
+               auto_off);
+        pm_refresh();
+    } else if(should_sleep && auto_off) {
         (void)pm_enter_screen_off("timeout");
     } else if(should_sleep) {
         pthread_mutex_lock(&g_pm.lock);

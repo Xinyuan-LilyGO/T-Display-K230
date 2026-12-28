@@ -53,6 +53,11 @@
 #include "ui_weather.h"
 #include "ui_backup.h"
 
+/* Dedicated rasterized lock-screen clock faces generated from
+ * Montserrat-Medium.ttf. They avoid scaling the 48px UI glyph. */
+extern const lv_font_t lv_font_lock_clock_180;
+extern const lv_font_t lv_font_lock_clock_240;
+
 #ifndef LV_SYMBOL_WIFI
 #define LV_SYMBOL_WIFI "WiFi"
 #endif
@@ -193,9 +198,8 @@
 #define DISPLAY_ROTATION_PREF_KEY "display.rotation"
 #define DISPLAY_BRIGHTNESS_PREF_KEY "display.brightness"
 #define PAGE_TRANSITION_PREF_KEY "display.page_transition"
-#define DISPLAY_TIMEOUT_DEFAULT_S 60
-#define DISPLAY_TIMEOUT_MIN_S 15
-#define DISPLAY_TIMEOUT_MAX_S 3600
+#define DISPLAY_TIMEOUT_DEFAULT_S 0
+#define DISPLAY_TIMEOUT_MODE_COUNT 5
 #define PREF_AUDIO_OUTPUT "audio.output"
 #define AUDIO_OUTPUT_HEADPHONES "headphones"
 #define AUDIO_OUTPUT_EXTERNAL "external"
@@ -460,7 +464,7 @@ static lv_obj_t *display_font_btn[3];
 static lv_obj_t *display_transition_label;
 static lv_obj_t *display_transition_btn[PAGE_TRANSITION_MODE_COUNT];
 static lv_obj_t *display_timeout_label;
-static lv_obj_t *display_timeout_edit_btn;
+static lv_obj_t *display_timeout_btn[DISPLAY_TIMEOUT_MODE_COUNT];
 static lv_obj_t *display_auto_off_switch;
 static lv_obj_t *display_keyboard_auto_rotate_switch;
 static lv_obj_t *screen_lock_overlay;
@@ -1446,44 +1450,6 @@ static const char *display_timeout_label_text(int seconds)
     return ui_power_manager_timeout_label(seconds);
 }
 
-static void display_timeout_submit_cb(const char *text, void *user_data)
-{
-    char *end = NULL;
-    long value;
-
-    (void)user_data;
-    errno = 0;
-    value = text ? strtol(text, &end, 10) : 0;
-    if(errno != 0 || !text || end == text || *end != '\0' ||
-       value < DISPLAY_TIMEOUT_MIN_S || value > DISPLAY_TIMEOUT_MAX_S) {
-        touch_trace_log("DISPLAY_TIMEOUT_EDIT invalid");
-        return;
-    }
-    display_timeout_save_pref((int)value);
-    display_update_timeout_controls();
-    request_fast_refresh();
-}
-
-static void display_timeout_open_editor(lv_event_t *event)
-{
-    char initial[16];
-    ui_input_dialog_config_t config = {0};
-
-    (void)event;
-    display_timeout_load_pref();
-    snprintf(initial, sizeof(initial), "%d", display_timeout_s);
-    config.title = "Lock-screen timeout";
-    config.placeholder = "15-3600 seconds";
-    config.initial_text = initial;
-    config.max_length = 4;
-    config.min_length = 2;
-    config.min_length_text = "Enter 15-3600 seconds";
-    config.submit_cb = display_timeout_submit_cb;
-    config.submit_text = "Save";
-    config.cancel_text = "Cancel";
-    ui_input_dialog_open(&config);
-}
-
 static void display_auto_off_event_cb(lv_event_t *event)
 {
     lv_obj_t *sw = lv_event_get_target(event);
@@ -1775,6 +1741,15 @@ static void trace_raw_state(uint32_t seq, int pressed, int32_t raw_x, int32_t ra
                             (unsigned long)seq, display_idle_is_dimmed(),
                             ui_hardware_boot0_screen_off());
         }
+        return;
+    }
+    if(ui_power_manager_locked()) {
+        /* The first touch on the lock clock only unlocks it. Do not let the
+         * same edge gesture become a page-back action underneath the shade. */
+        ui_power_manager_note_activity();
+        edge_back_raw_tracking = 0;
+        edge_back_raw_direction = 0;
+        edge_back_raw_hint_publish(0, 0, screen_y, 0);
         return;
     }
     app_note_user_activity();
@@ -4527,28 +4502,44 @@ static void style_fullscreen_root(lv_obj_t *obj)
 static void screen_lock_update_geometry(void)
 {
     int width, height;
+    int clock_box_h;
+    int clock_y;
+    int clock_font_size;
 
     if(!screen_lock_overlay || !lv_obj_is_valid(screen_lock_overlay)) return;
     width = display_logical_width();
     height = display_logical_height();
     lv_obj_set_pos(screen_lock_overlay, 0, 0);
     lv_obj_set_size(screen_lock_overlay, width, height);
+
+    /* Keep a bounded clock region at 70% of the active viewport. The
+     * orientation-specific faces are generated at their final raster size,
+     * so this layout never scales the old 48px glyph. */
+    clock_box_h = (height * 70) / 100;
+    if(clock_box_h < 240) clock_box_h = 240;
+    clock_y = (height - clock_box_h) / 2;
+    clock_font_size = display_orientation_is_landscape() ? 240 : 180;
     if(screen_lock_clock_label) {
-        lv_obj_align(screen_lock_clock_label, LV_ALIGN_CENTER, 0,
-                     display_orientation_is_landscape() ? -42 : -58);
+        lv_obj_set_size(screen_lock_clock_label, width - 24, clock_box_h);
+        lv_obj_set_pos(screen_lock_clock_label, 12, clock_y);
+        lv_obj_set_style_text_align(screen_lock_clock_label,
+                                    LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_font(screen_lock_clock_label,
+                                   clock_font_size == 240 ?
+                                   &lv_font_lock_clock_240 :
+                                   &lv_font_lock_clock_180, 0);
     }
     if(screen_lock_date_label) {
-        lv_obj_align(screen_lock_date_label, LV_ALIGN_CENTER, 0,
-                     display_orientation_is_landscape() ? 12 : 0);
+        lv_obj_set_width(screen_lock_date_label, width - 48);
+        lv_obj_set_pos(screen_lock_date_label, 24, clock_y + clock_box_h - 40);
+        lv_obj_set_style_text_align(screen_lock_date_label,
+                                    LV_TEXT_ALIGN_CENTER, 0);
     }
     if(screen_lock_hint_label) {
-        if(display_orientation_is_landscape()) {
-            /* Keep the clock/date group below the status-bar safe margin. */
-            lv_obj_align(screen_lock_hint_label, LV_ALIGN_CENTER, 0, 66);
-        } else {
-            /* Portrait keeps the unlock affordance at the bottom edge. */
-            lv_obj_align(screen_lock_hint_label, LV_ALIGN_BOTTOM_MID, 0, -40);
-        }
+        lv_obj_set_width(screen_lock_hint_label, width - 48);
+        lv_obj_set_pos(screen_lock_hint_label, 24, height - 72);
+        lv_obj_set_style_text_align(screen_lock_hint_label,
+                                    LV_TEXT_ALIGN_CENTER, 0);
     }
 }
 
@@ -4556,6 +4547,8 @@ static void screen_lock_wake_event_cb(lv_event_t *event)
 {
     (void)event;
     ui_power_manager_note_activity();
+    screen_lock_set_visible(0);
+    request_fast_refresh();
 }
 
 static void screen_lock_create(void)
@@ -4570,11 +4563,13 @@ static void screen_lock_create(void)
                         LV_EVENT_CLICKED, NULL);
 
     screen_lock_clock_label = label(screen_lock_overlay, "--:--",
-                                    &lv_font_montserrat_48, 0xF2F5F8);
+                                    display_orientation_is_landscape() ?
+                                    &lv_font_lock_clock_240 :
+                                    &lv_font_lock_clock_180, 0xF2F5F8);
     screen_lock_date_label = label(screen_lock_overlay, "",
                                    &lv_font_montserrat_20, 0x9AA4AF);
     screen_lock_hint_label = label(screen_lock_overlay,
-                                   "Press the power key to wake",
+                                   ui_tr("Press the power key to wake"),
                                    &lv_font_montserrat_16, 0x8B98A8);
     screen_lock_update_geometry();
 }
@@ -5181,6 +5176,17 @@ static void edge_back_event_cb(lv_event_t *event)
 
     edge_back_load_pref();
     now = ui_monotonic_us();
+    if(ui_power_manager_locked() &&
+       (code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING ||
+        code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST)) {
+        ui_power_manager_note_activity();
+        edge_back_tracking = 0;
+        edge_back_direction = 0;
+        edge_back_hint_hide();
+        screen_lock_set_visible(0);
+        request_fast_refresh();
+        return;
+    }
     if(edge_back_lvgl_suppress_until_us &&
        now < edge_back_lvgl_suppress_until_us) {
         if(code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST ||
@@ -7787,12 +7793,20 @@ static void display_update_transition_controls(void)
 
 static void display_update_timeout_controls(void)
 {
+    static const int timeouts[DISPLAY_TIMEOUT_MODE_COUNT] = {5, 10, 30, 60, 0};
+
     display_timeout_load_pref();
     if(display_timeout_label) {
         lv_label_set_text(display_timeout_label,
                           ui_tr(display_timeout_label_text(display_timeout_s)));
         lv_obj_set_style_text_color(display_timeout_label,
                                     lv_color_hex(0x25C281), 0);
+    }
+
+    for(size_t i = 0; i < DISPLAY_TIMEOUT_MODE_COUNT; i++) {
+        display_style_orientation_button(display_timeout_btn[i],
+                                         display_timeout_s == timeouts[i],
+                                         timeouts[i] == 0 ? 0x9AA4AF : 0x25C281);
     }
     if(display_auto_off_switch && lv_obj_is_valid(display_auto_off_switch)) {
         if(ui_power_manager_auto_off()) {
@@ -7801,6 +7815,15 @@ static void display_update_timeout_controls(void)
             lv_obj_clear_state(display_auto_off_switch, LV_STATE_CHECKED);
         }
     }
+}
+
+static void display_timeout_event_cb(lv_event_t *event)
+{
+    int seconds = (int)(intptr_t)lv_event_get_user_data(event);
+
+    display_timeout_save_pref(seconds);
+    display_update_timeout_controls();
+    request_fast_refresh();
 }
 
 static void display_update_keyboard_auto_rotate_control(void)
@@ -13763,12 +13786,12 @@ static void cleanup_page_state(void)
     display_font_label = NULL;
     display_transition_label = NULL;
     display_timeout_label = NULL;
-    display_timeout_edit_btn = NULL;
     display_auto_off_switch = NULL;
     display_keyboard_auto_rotate_switch = NULL;
     memset(display_rotation_btn, 0, sizeof(display_rotation_btn));
     memset(display_font_btn, 0, sizeof(display_font_btn));
     memset(display_transition_btn, 0, sizeof(display_transition_btn));
+    memset(display_timeout_btn, 0, sizeof(display_timeout_btn));
     memset(network_ap_btn, 0, sizeof(network_ap_btn));
     memset(network_ap_title, 0, sizeof(network_ap_title));
     memset(network_ap_meta, 0, sizeof(network_ap_meta));
@@ -13975,6 +13998,16 @@ static void create_display_page(lv_obj_t *scr)
     char text[96];
     ui_create_header(scr, "Display"); body = v4_body(scr);
     v4_pair(body, 40, 300, &brightness, &panel_card);
+    /* Portrait uses the second card for the lower half of the body. Derive
+     * its height from the active viewport so its background reaches the
+     * bottom. Landscape retains the existing 50/50 pair height. */
+    if(!ui_is_landscape()) {
+        int fill_h = v4_height() - 300 - 24;
+        if(fill_h > lv_obj_get_height(panel_card)) {
+            lv_obj_set_height(panel_card, fill_h);
+            lv_obj_update_layout(panel_card);
+        }
+    }
     int content_w = lv_obj_get_width(panel_card) - 42;
     int button_gap = 14, button_w = (content_w - button_gap * 3) / 4;
     display_backlight_label = v4_text(brightness, "Brightness", 0, &lv_font_montserrat_24, 0xF2F5F8);
@@ -13986,11 +14019,11 @@ static void create_display_page(lv_obj_t *scr)
     lv_slider_set_range(slider, 0, 100); lv_slider_set_value(slider, pct, LV_ANIM_OFF);
     lv_obj_add_event_cb(slider, display_brightness_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
     if(!has_backlight) lv_obj_add_state(slider, LV_STATE_DISABLED);
-    v4_text(panel_card, "Panel information", 0, &lv_font_montserrat_24, 0xF2F5F8);
+    v4_text(panel_card, ui_tr("Panel information"), 0, &lv_font_montserrat_24, 0xF2F5F8);
     v4_value(panel_card, 48, "Panel", "RM69A10 AMOLED");
     v4_value(panel_card, 118, "Resolution", "568 x 1232 / RGB565 / 16bpp");
     v4_value(panel_card, 188, "Panel refresh", "RM69A10 tuned");
-    label(panel_card, "DRM Rotation", &lv_font_montserrat_22, 0xF2F5F8);
+    label(panel_card, ui_tr("DRM Rotation"), &lv_font_montserrat_22, 0xF2F5F8);
     lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
                  LV_ALIGN_TOP_LEFT, 0, 300);
 
@@ -14023,11 +14056,11 @@ static void create_display_page(lv_obj_t *scr)
                         LV_EVENT_CLICKED, (void *)"270");
     display_update_orientation_controls();
 
-    label(panel_card, "Keyboard auto landscape", &lv_font_montserrat_22, 0xF2F5F8);
+    label(panel_card, ui_tr("Keyboard auto landscape"), &lv_font_montserrat_22, 0xF2F5F8);
     lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
                  LV_ALIGN_TOP_LEFT, 0, 480);
 
-    label(panel_card, "Rotate to 270 deg when the extension keyboard is detected",
+    label(panel_card, ui_tr("Rotate to 270 deg when the extension keyboard is detected"),
           &lv_font_montserrat_16, 0x9AA4AF);
     lv_obj_set_width(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
                      content_w > 120 ? content_w - 120 : content_w);
@@ -14046,7 +14079,7 @@ static void create_display_page(lv_obj_t *scr)
                         LV_EVENT_VALUE_CHANGED, NULL);
     display_update_keyboard_auto_rotate_control();
 
-    label(panel_card, "Font size", &lv_font_montserrat_22, 0xF2F5F8);
+    label(panel_card, ui_tr("Font size"), &lv_font_montserrat_22, 0xF2F5F8);
     lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
                  LV_ALIGN_TOP_LEFT, 0, 600);
 
@@ -14055,22 +14088,22 @@ static void create_display_page(lv_obj_t *scr)
     lv_obj_align(display_font_label, LV_ALIGN_TOP_LEFT, 0, 638);
 
     button_w = (content_w - button_gap * 2) / 3;
-    display_font_btn[0] = command_button(panel_card, 0, 698, button_w, "Small",
+    display_font_btn[0] = command_button(panel_card, 0, 698, button_w, ui_tr("Small"),
                                          0x3DA5FF);
     lv_obj_add_event_cb(display_font_btn[0], display_font_size_event_cb,
                         LV_EVENT_CLICKED, (void *)"small");
     display_font_btn[1] = command_button(panel_card, button_w + button_gap, 698,
-                                         button_w, "Medium", 0x25C281);
+                                         button_w, ui_tr("Medium"), 0x25C281);
     lv_obj_add_event_cb(display_font_btn[1], display_font_size_event_cb,
                         LV_EVENT_CLICKED, (void *)"medium");
     display_font_btn[2] = command_button(panel_card,
                                          (button_w + button_gap) * 2, 698,
-                                         button_w, "Large", 0x3DA5FF);
+                                         button_w, ui_tr("Large"), 0x3DA5FF);
     lv_obj_add_event_cb(display_font_btn[2], display_font_size_event_cb,
                         LV_EVENT_CLICKED, (void *)"large");
     display_update_font_controls();
 
-    label(panel_card, "Page transition", &lv_font_montserrat_22, 0xF2F5F8);
+    label(panel_card, ui_tr("Page transition"), &lv_font_montserrat_22, 0xF2F5F8);
     lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
                  LV_ALIGN_TOP_LEFT, 0, 780);
 
@@ -14079,70 +14112,96 @@ static void create_display_page(lv_obj_t *scr)
     lv_obj_align(display_transition_label, LV_ALIGN_TOP_LEFT, 0, 818);
 
     button_w = (content_w - button_gap * 2) / 3;
-    display_transition_btn[0] = command_button(panel_card, 0, 878, button_w, "Off",
+    display_transition_btn[0] = command_button(panel_card, 0, 858, button_w, ui_tr("Off"),
                                                0x9AA4AF);
     lv_obj_add_event_cb(display_transition_btn[0],
                         display_transition_event_cb, LV_EVENT_CLICKED,
                         (void *)"off");
     display_transition_btn[1] = command_button(panel_card, button_w + button_gap,
-                                               878, button_w, "Fade",
+                                               858, button_w, ui_tr("Fade"),
                                                0x3DA5FF);
     lv_obj_add_event_cb(display_transition_btn[1],
                         display_transition_event_cb, LV_EVENT_CLICKED,
                         (void *)"fade");
     display_transition_btn[2] = command_button(panel_card,
                                                (button_w + button_gap) * 2,
-                                               878, button_w, "Left",
+                                               858, button_w, ui_tr("Left"),
                                                0x3DA5FF);
     lv_obj_add_event_cb(display_transition_btn[2],
                         display_transition_event_cb, LV_EVENT_CLICKED,
                         (void *)"slide_left");
-    display_transition_btn[3] = command_button(panel_card, 0, 1034, button_w, "Right",
+    display_transition_btn[3] = command_button(panel_card, 0, 930, button_w, ui_tr("Right"),
                                                0x3DA5FF);
     lv_obj_add_event_cb(display_transition_btn[3],
                         display_transition_event_cb, LV_EVENT_CLICKED,
                         (void *)"slide_right");
     display_transition_btn[4] = command_button(panel_card, button_w + button_gap,
-                                               1034, button_w, "Up",
+                                               930, button_w, ui_tr("Up"),
                                                0x3DA5FF);
     lv_obj_add_event_cb(display_transition_btn[4],
                         display_transition_event_cb, LV_EVENT_CLICKED,
                         (void *)"slide_up");
     display_transition_btn[5] = command_button(panel_card,
                                                (button_w + button_gap) * 2,
-                                               1034, button_w, "Cover",
+                                               930, button_w, ui_tr("Cover"),
                                                0x3DA5FF);
     lv_obj_add_event_cb(display_transition_btn[5],
                         display_transition_event_cb, LV_EVENT_CLICKED,
                         (void *)"cover");
     display_update_transition_controls();
 
-    label(panel_card, "Screen lock", &lv_font_montserrat_22, 0xF2F5F8);
+    label(panel_card, ui_tr("Screen lock"), &lv_font_montserrat_22, 0xF2F5F8);
     lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
-                 LV_ALIGN_TOP_LEFT, 0, 1120);
-
-    label(panel_card, "Automatically turn off screen", &lv_font_montserrat_18,
-          0xF2F5F8);
+                 LV_ALIGN_TOP_LEFT, 0, 1010);
+    label(panel_card, ui_tr("Automatically turn off screen"), &lv_font_montserrat_16,
+          0x9AA4AF);
     lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
-                 LV_ALIGN_TOP_LEFT, 0, 1164);
+                 LV_ALIGN_TOP_LEFT, 0, 1038);
     display_auto_off_switch = lv_switch_create(panel_card);
     lv_obj_set_size(display_auto_off_switch, 72, 38);
-    lv_obj_align(display_auto_off_switch, LV_ALIGN_TOP_RIGHT, 0, 1156);
+    lv_obj_align(display_auto_off_switch, LV_ALIGN_TOP_RIGHT, 0, 1030);
     lv_obj_add_event_cb(display_auto_off_switch, display_auto_off_event_cb,
                         LV_EVENT_VALUE_CHANGED, NULL);
+    label(panel_card, ui_tr("Lock-screen clock after idle"), &lv_font_montserrat_16,
+          0x9AA4AF);
+    lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
+                 LV_ALIGN_TOP_LEFT, 0, 1062);
+
+    label(panel_card, ui_tr("Screen timeout"), &lv_font_montserrat_22, 0xF2F5F8);
+    lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
+                 LV_ALIGN_TOP_LEFT, 0, 1100);
 
     display_timeout_load_pref();
-    label(panel_card, "Lock-screen clock after idle", &lv_font_montserrat_18,
-          0xF2F5F8);
-    lv_obj_align(lv_obj_get_child(panel_card, lv_obj_get_child_count(panel_card) - 1),
-                 LV_ALIGN_TOP_LEFT, 0, 1234);
-    display_timeout_label = label(panel_card, display_timeout_label_text(display_timeout_s),
+    display_timeout_label = label(panel_card,
+                                  ui_tr(display_timeout_label_text(display_timeout_s)),
                                   &lv_font_montserrat_18, 0x25C281);
-    lv_obj_align(display_timeout_label, LV_ALIGN_TOP_LEFT, 0, 1272);
-    display_timeout_edit_btn = command_button(panel_card, content_w - 150, 1252,
-                                              150, "Edit", 0x25C281);
-    lv_obj_add_event_cb(display_timeout_edit_btn, display_timeout_open_editor,
-                        LV_EVENT_CLICKED, NULL);
+    lv_obj_align(display_timeout_label, LV_ALIGN_TOP_LEFT, 0, 1138);
+
+    button_w = (content_w - button_gap * 2) / 3;
+    display_timeout_btn[0] = command_button(panel_card, 0, 1190, button_w,
+                                            ui_tr("5 sec"), 0x25C281);
+    lv_obj_add_event_cb(display_timeout_btn[0], display_timeout_event_cb,
+                        LV_EVENT_CLICKED, (void *)(intptr_t)5);
+    display_timeout_btn[1] = command_button(panel_card, button_w + button_gap,
+                                            1190, button_w, ui_tr("10 sec"),
+                                            0x25C281);
+    lv_obj_add_event_cb(display_timeout_btn[1], display_timeout_event_cb,
+                        LV_EVENT_CLICKED, (void *)(intptr_t)10);
+    display_timeout_btn[2] = command_button(panel_card,
+                                            (button_w + button_gap) * 2,
+                                            1190, button_w, ui_tr("30 sec"),
+                                            0x25C281);
+    lv_obj_add_event_cb(display_timeout_btn[2], display_timeout_event_cb,
+                        LV_EVENT_CLICKED, (void *)(intptr_t)30);
+    display_timeout_btn[3] = command_button(panel_card, 0, 1256, button_w,
+                                            ui_tr("60 sec"), 0x25C281);
+    lv_obj_add_event_cb(display_timeout_btn[3], display_timeout_event_cb,
+                        LV_EVENT_CLICKED, (void *)(intptr_t)60);
+    display_timeout_btn[4] = command_button(panel_card, button_w + button_gap,
+                                            1256, button_w, ui_tr("Never"),
+                                            0x9AA4AF);
+    lv_obj_add_event_cb(display_timeout_btn[4], display_timeout_event_cb,
+                        LV_EVENT_CLICKED, (void *)(intptr_t)0);
     display_update_timeout_controls();
 }
 
