@@ -2,6 +2,17 @@
 
 [English](./CHANGELOG.MD) | [中文](./CHANGELOG_CN.MD)
 
+## v0.5.0 - 2026-12-29
+
+- Added configurable Launcher skins with a skin picker, themed status shade and control panels, weather and home summaries, and responsive themed settings. Built-in skins include Christmas, iPhone Glass, Liquid Glass, Mario, EVA, and Minecraft, with custom skin configuration.
+- Added Home Assistant integration with background synchronization, themed entity cards, room filtering, and controls for selected services.
+- Added a Subsonic-compatible Online Music player with persistent audio sessions, album and artist browsing, queue and repeat controls, direct stream playback, cached cover art, and readable long metadata.
+- Added on-device application data backup and restore through MTP for Launcher, Home Assistant, Online Music, Wi-Fi, NES, and Game Boy data.
+- Added an nRF9151 signed application XDFU update flow in Cellular with package validation, progress and cancellation controls, and post-update health checks.
+- Added Cyber Aquarium, Network Proxy, and File Manager apps. Proxy settings persist, file browsing supports touch gestures, and Aquarium navigation now returns safely to the Launcher.
+- Added configurable display timeout presets and large lock-screen clock behavior, with portrait Display layout improvements and charging animation updates.
+- Added board pin documentation and schematics for supported T-Display K230 hardware.
+
 ## v0.4.0 - 2026-12-02
 
 - Added Game Boy, LR2021 ADS-B radar, RF Explorer waterfall scanning, and

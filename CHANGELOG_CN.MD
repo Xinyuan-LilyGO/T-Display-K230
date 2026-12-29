@@ -2,6 +2,17 @@
 
 [English](./CHANGELOG.MD) | [中文](./CHANGELOG_CN.MD)
 
+## v0.5.0 - 2026-12-29
+
+- 新增可配置的 Launcher 皮肤选择器、主题化状态栏和控制面板、天气与桌面摘要，以及响应式主题设置。内置 Christmas、iPhone Glass、Liquid Glass、Mario、EVA、Minecraft 等皮肤，并支持自定义皮肤配置。
+- 新增 Home Assistant 集成，支持后台同步、主题化实体卡片、房间筛选和选定服务控制。
+- 新增兼容 Subsonic 的在线音乐播放器，支持持久音频会话、专辑和歌手浏览、播放队列与重复播放、直接串流、封面缓存和长文本显示。
+- 新增通过 MTP 导出和恢复设备应用数据，覆盖 Launcher、Home Assistant、在线音乐、Wi-Fi、NES 和 Game Boy 数据。
+- 在 Cellular 中新增 nRF9151 签名应用 XDFU 升级流程，支持升级包校验、进度与取消操作，以及升级后的健康检查。
+- 新增 Cyber Aquarium、Network Proxy 和 File Manager 应用。代理设置会持久化，文件浏览支持触摸手势，鱼缸页面返回 Launcher 时更加稳定。
+- 新增可配置的显示超时预设和大字号锁屏时钟，并改进竖屏 Display 布局和充电动画。
+- 新增适用于 T-Display K230 支持硬件的引脚文档和原理图。
+
 ## v0.4.0 - 2026-12-02
 
 - 新增 Game Boy、LR2021 ADS-B 雷达、RF Explorer 频谱瀑布扫描，以及基于相机的数字手势和
